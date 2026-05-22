@@ -1187,7 +1187,7 @@ const AppInner: React.FC = () => {
     const newInvoice: Invoice = {
         id: `inv-${Date.now()}`,
         jobId: job.id,
-        workerId: worker.id,
+        workerId: auth.currentUser?.uid || worker.id,
         userId: job.user.id,
         ...invoiceData,
         currency: worker.avgJobCost.currency,
@@ -1199,8 +1199,10 @@ const AppInner: React.FC = () => {
     // of ownership checks in the collection hook.
     try {
       await setDoc(doc(db, 'invoices', newInvoice.id), newInvoice);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to write invoice to Firestore:', err);
+      showAlert(`Error saving invoice: ${err?.message || err}. Check Firestore rules.`);
+      return;
     }
 
     // Also update the jobRequest in Firestore with the invoiceId.
@@ -1751,7 +1753,7 @@ const AppInner: React.FC = () => {
       case 'WORKER_DASHBOARD':
         return <WorkerDashboard 
           worker={currentUser as Worker} 
-          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id)}
+          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           invoices={invoices}
           onSelectJob={(job) => setView({ screen: 'JOB_DETAILS', job })}
           onEditProfile={() => setView({ screen: 'WORKER_PROFILE_EDIT' })}
@@ -1931,7 +1933,7 @@ const AppInner: React.FC = () => {
       case 'EARNINGS':
         return <EarningsScreen
           worker={currentUser as Worker}
-          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id)}
+          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           onBack={() => setView({ screen: 'WORKER_DASHBOARD' })}
           t={t}
           language={language}
@@ -1943,7 +1945,7 @@ const AppInner: React.FC = () => {
           phoneCode === '+54'  ? 'argentina' :
           undefined;
         return <MyJobsScreen
-          jobRequests={(jobRequests || []).filter(j => j.user.id === currentUser?.id)}
+          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           invoices={invoices}
           workers={workers}
           userCountry={userCountry}
