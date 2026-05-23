@@ -1198,7 +1198,8 @@ const AppInner: React.FC = () => {
     // Write invoice directly to Firestore so the client can read it regardless
     // of ownership checks in the collection hook.
     try {
-      await setDoc(doc(db, 'invoices', newInvoice.id), newInvoice);
+      const cleanInvoice = JSON.parse(JSON.stringify(newInvoice));
+      await setDoc(doc(db, 'invoices', cleanInvoice.id), cleanInvoice);
     } catch (err: any) {
       console.error('Failed to write invoice to Firestore:', err);
       showAlert(`Error saving invoice: ${err?.message || err}. Check Firestore rules.`);
