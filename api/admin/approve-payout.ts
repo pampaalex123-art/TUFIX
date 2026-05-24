@@ -31,7 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Verify admin token
     const idToken = authHeader.split('Bearer ')[1];
     const decodedToken = await auth.verifyIdToken(idToken);
-    const adminEmails = ['admin@tufix.com', 'pampa.alex123@gmail.com', 'admin@admin'];
+    const adminEmails = ['alejandro.finochietti@yahoo.com.ar'];
     const isAdmin = decodedToken.admin === true || adminEmails.includes(decodedToken.email || '');
     if (!isAdmin) return res.status(403).json({ error: 'Forbidden: Admins only' });
 

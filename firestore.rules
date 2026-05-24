@@ -13,9 +13,7 @@ service cloud.firestore {
     function isAdmin() {
       return isAuthenticated() && (
         request.auth.token.admin == true ||
-        request.auth.token.email == "pampa.alex123@gmail.com" ||
-        request.auth.token.email == "admin@tufix.com" ||
-        request.auth.token.email == "admin@admin" ||
+        request.auth.token.email == "alejandro.finochietti@yahoo.com.ar" ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.userType == 'admin') ||
         (exists(/databases/$(database)/documents/workers/$(request.auth.uid)) && get(/databases/$(database)/documents/workers/$(request.auth.uid)).data.userType == 'admin')
       );

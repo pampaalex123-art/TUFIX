@@ -177,9 +177,7 @@ const AppInner: React.FC = () => {
     const syncAdminClaim = async () => {
       if (!currentUser || !auth.currentUser) return;
       
-      const isSystemAdmin = currentUser.email === 'admin@tufix.com' || 
-                            currentUser.email === 'pampa.alex123@gmail.com' ||
-                            currentUser.email === 'admin@admin';
+      const isSystemAdmin = currentUser.email === 'alejandro.finochietti@yahoo.com.ar';
       
       if (isSystemAdmin) {
         try {
@@ -232,8 +230,8 @@ const AppInner: React.FC = () => {
 
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
 
-  const adminUser = users.find(u => u.userType === 'admin' || u.email === 'admin@tufix.com' || u.email === 'pampa.alex123@gmail.com');
-  const currentAdminId = (currentUser?.email === 'pampa.alex123@gmail.com' || currentUser?.email === 'admin@tufix.com' || currentUser?.userType === 'admin' ? currentUser.id : null) || adminUser?.id || ADMIN_ID;
+  const adminUser = users.find(u => u.userType === 'admin' || u.email === 'alejandro.finochietti@yahoo.com.ar');
+  const currentAdminId = (currentUser?.email === 'alejandro.finochietti@yahoo.com.ar' || currentUser?.userType === 'admin' ? currentUser.id : null) || adminUser?.id || ADMIN_ID;
 
   const unreadNotificationsCount = currentUser 
     ? (notifications || []).filter(n => n.userId === currentUser.id && !n.isRead).length 
@@ -361,58 +359,6 @@ const AppInner: React.FC = () => {
   };
 
   const handleLogin = async (type: UserType, formData: any): Promise<string | null> => {
-    if (type === 'admin' || (type === 'user' && formData.email === 'admin@admin' && formData.password === 'admin')) {
-      if (formData.email !== 'admin@admin') {
-          return 'Invalid admin credentials.';
-      }
-      if (formData.email === 'admin@admin' && formData.password === 'admin') {
-        let adminUid = ADMIN_ID;
-        try {
-          const cred = await signInWithEmailAndPassword(auth, 'admin@tufix.com', 'admin123');
-          adminUid = cred.user.uid;
-        } catch (e: any) {
-          try {
-            const cred = await createUserWithEmailAndPassword(auth, 'admin@tufix.com', 'admin123');
-            adminUid = cred.user.uid;
-          } catch (err) {
-            console.error("Failed to create admin user", err);
-          }
-        }
-        const adminUser: User = {
-          id: adminUid,
-          name: 'Admin User',
-          email: 'admin@admin',
-          password: 'admin',
-          location: 'System HQ',
-          avatarUrl: 'https://picsum.photos/seed/admin/200',
-          signupDate: new Date().toISOString(),
-          lastLoginDate: new Date().toISOString(),
-          rating: 0,
-          reviews: [],
-          idNumber: '000-00-0000',
-          phoneNumber: { code: '+1', number: '555-555-5555' },
-          userType: 'admin',
-        };
-        
-        // Ensure admin user exists in users collection so rules pass
-        try {
-          const adminRef = doc(db, 'users', adminUid);
-          await setDoc(adminRef, adminUser, { merge: true });
-        } catch (err) {
-          console.error('Failed to save admin user to Firestore:', err);
-        }
-
-        if (!users.find(u => u.id === adminUid)) {
-          setUsers(prev => [...prev, adminUser]);
-        }
-        setCurrentUser(adminUser);
-        setUserType('admin');
-        return null;
-      } else {
-        return 'Incorrect admin password.';
-      }
-    }
-
     try {
       const userCredential = await signInWithEmailAndPassword(auth, formData.email, formData.password);
       const data = userCredential;
@@ -422,7 +368,7 @@ const AppInner: React.FC = () => {
         let user = users.find(u => (u.email || '').toLowerCase() === (formData.email || '').toLowerCase());
         if (!user) {
           // Recreate user if missing from local storage but exists in Supabase
-          const isAdminEmail = (formData.email || '').toLowerCase() === 'pampa.alex123@gmail.com' || (formData.email || '').toLowerCase() === 'admin@tufix.com';
+          const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
           user = {
             id: data.user?.uid || `user-${Date.now()}`,
             name: (formData.email || '').split('@')[0], // Fallback name
@@ -444,6 +390,18 @@ const AppInner: React.FC = () => {
             return [...prev, user!];
           });
         }
+
+        if (user) {
+          if ((user.email || '').toLowerCase() === DUAL_ROLE_EMAIL.toLowerCase() && user.userType !== 'admin') {
+            user.userType = 'admin';
+            try {
+              await updateDoc(doc(db, 'users', user.id), { userType: 'admin' });
+            } catch (err) {
+              console.error('Failed to set userType to admin in Firestore:', err);
+            }
+          }
+        }
+
         setCurrentUser(user);
         setUserType(user.userType as UserType);
         // If this is the dual-role account, show role selector instead of going straight in
@@ -519,7 +477,7 @@ const AppInner: React.FC = () => {
         if (users.some(u => (u.email || '').toLowerCase() === (formData.email || '').toLowerCase())) {
           return 'An account with this email already exists. Please log in.';
         }
-        const isAdminEmail = (formData.email || '').toLowerCase() === 'pampa.alex123@gmail.com' || (formData.email || '').toLowerCase() === 'admin@tufix.com';
+        const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
         const newUser: User = {
           id: data.user?.uid || `user-${Date.now()}`,
           name: formData.name,
@@ -1498,7 +1456,7 @@ const AppInner: React.FC = () => {
   const allWorkers = workers; // Pass all workers to UserDashboard
 
   const handleDeleteUser = async (userToDelete: User) => {
-    if (currentUser?.userType !== 'admin') {
+    if (userType !== 'admin') {
       showAlert(t('Permission Denied: Only admins can delete users.'));
       return;
     }
@@ -1538,7 +1496,7 @@ const AppInner: React.FC = () => {
   };
 
   const handleDeleteWorker = async (workerToDelete: Worker) => {
-    if (currentUser?.userType !== 'admin') {
+    if (userType !== 'admin') {
       showAlert(t('Permission Denied: Only admins can delete workers.'));
       return;
     }
