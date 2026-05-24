@@ -1195,128 +1195,92 @@ const AppInner: React.FC = () => {
         createdAt: new Date().toISOString(),
     };
     
-    // Write invoice directly to Firestore so the client can read it regardless
-    // of ownership checks in the collection hook.
     try {
+      // Write invoice directly to Firestore
       const cleanInvoice = JSON.parse(JSON.stringify(newInvoice));
       await setDoc(doc(db, 'invoices', cleanInvoice.id), cleanInvoice);
-    } catch (err: any) {
-      console.error('Failed to write invoice to Firestore:', err);
-      showAlert(`Error saving invoice: ${err?.message || err}. Check Firestore rules.`);
-      return;
-    }
 
-    // Also update the jobRequest in Firestore with the invoiceId.
-    let updatedJob: JobRequest | undefined;
-    try {
+      // Update the jobRequest in Firestore with the invoiceId
       await updateDoc(doc(db, 'jobRequests', jobId), {
         invoiceId: newInvoice.id,
         finalPrice: invoiceData.subtotal,
       });
-    } catch (err) {
-      console.error('Failed to update jobRequest with invoiceId:', err);
-    }
 
-    // Update local state
-    setInvoices(prev => [...prev, newInvoice]);
-    setJobRequests(prev => prev.map(j => {
-        if (j.id === jobId) {
-            updatedJob = { ...j, invoiceId: newInvoice.id, finalPrice: invoiceData.subtotal };
-            return updatedJob;
-        }
-        return j;
-    }));
-    
-    setNotifications(prev => [...prev, {
-        id: `notif-inv-${Date.now()}`,
-        userId: job.user.id,
-        type: 'status_update',
-        message: `${worker.name} envió una factura por ${newInvoice.total.toFixed(2)} ${newInvoice.currency}.`,
-        isRead: false,
-        timestamp: new Date().toISOString(),
-        relatedEntityId: job.id
-    }]);
+      // Write notification directly to Firestore
+      const notifId = `notif-inv-${Date.now()}`;
+      const cleanNotification = {
+          id: notifId,
+          userId: job.user.id,
+          type: 'status_update',
+          message: `${worker.name} envió una factura por ${newInvoice.total.toFixed(2)} ${newInvoice.currency}.`,
+          isRead: false,
+          timestamp: new Date().toISOString(),
+          relatedEntityId: job.id
+      };
+      await setDoc(doc(db, 'notifications', notifId), cleanNotification);
 
-    if (updatedJob) {
-        setView({ screen: 'JOB_DETAILS', job: updatedJob });
-    } else {
-        setView({ screen: 'WORKER_DASHBOARD' });
+      // Navigate after successful writes
+      const updatedJob = { ...job, invoiceId: newInvoice.id, finalPrice: invoiceData.subtotal };
+      setView({ screen: 'JOB_DETAILS', job: updatedJob });
+      showToast(t('invoice sent you can now start the job'), 'success');
+    } catch (err: any) {
+      console.error('Failed to create invoice:', err);
+      showToast(`Error creating invoice: ${err?.message || err}`, 'error');
     }
-    showToast(t('invoice sent you can now start the job'), 'success');
   };
   
   const handlePayInvoice = async (invoiceId: string) => {
-    let paidInvoice: Invoice | undefined;
+    const invoice = invoices.find(inv => inv.id === invoiceId);
+    if (!invoice) return;
+
     const now = new Date().toISOString();
     const transactionId = `txn_${Date.now()}`;
-    
-    setInvoices(prev => prev.map(inv => {
-      if (inv.id === invoiceId) {
-        paidInvoice = {
-          ...inv,
-          status: 'held',
-          paidAt: now,
-          transactionId,
-        };
-        return paidInvoice;
-      }
-      return inv;
-    }));
 
-    if (paidInvoice) {
-      // Write paid status directly to Firestore so both parties see it.
-      try {
-        await updateDoc(doc(db, 'invoices', invoiceId), {
-          status: 'held',
-          paidAt: now,
-          transactionId,
-        });
-      } catch (err) {
-        console.error('Failed to update invoice in Firestore:', err);
-      }
+    try {
+      // Write paid status directly to Firestore
+      await updateDoc(doc(db, 'invoices', invoiceId), {
+        status: 'held',
+        paidAt: now,
+        transactionId,
+      });
 
-      // Update the job status to 'in_progress' now that payment is held.
-      setJobRequests(prev => prev.map(j => {
-        if (j.id === paidInvoice!.jobId && j.status === 'accepted') {
-          return { ...j, status: 'in_progress' as const };
-        }
-        return j;
-      }));
-      try {
-        const jobToUpdate = jobRequests.find(j => j.id === paidInvoice!.jobId);
-        if (jobToUpdate && jobToUpdate.status === 'accepted') {
-          await updateDoc(doc(db, 'jobRequests', paidInvoice.jobId), { status: 'in_progress' });
-        }
-      } catch (err) {
-        console.error('Failed to update job status in Firestore:', err);
-      }
+      // Update the job status to 'in_progress' in Firestore
+      await updateDoc(doc(db, 'jobRequests', invoice.jobId), { status: 'in_progress' });
 
+      // Create the transaction directly in Firestore
       const newTransaction: Transaction = {
         id: transactionId,
-        invoiceId: paidInvoice.id,
-        jobId: paidInvoice.jobId,
-        clientId: paidInvoice.userId,
-        workerId: paidInvoice.workerId,
-        subtotal: paidInvoice.subtotal,
-        platformFee: paidInvoice.platformFee,
-        total: paidInvoice.total,
-        currency: paidInvoice.currency,
+        invoiceId: invoice.id,
+        jobId: invoice.jobId,
+        clientId: invoice.userId,
+        workerId: invoice.workerId,
+        subtotal: invoice.subtotal,
+        platformFee: invoice.platformFee,
+        total: invoice.total,
+        currency: invoice.currency,
         status: 'held',
         paidAt: now,
       };
-      setTransactions(prev => [...prev, newTransaction]);
+      await setDoc(doc(db, 'transactions', transactionId), newTransaction);
 
-      setNotifications(prev => [...prev, {
-          id: `notif-paid-${Date.now()}`,
-          userId: paidInvoice!.workerId,
+      // Write notification directly to Firestore
+      const notifId = `notif-paid-${Date.now()}`;
+      const cleanNotification = {
+          id: notifId,
+          userId: invoice.workerId,
           type: 'status_update',
-          message: `El pago de la factura #${paidInvoice!.id.slice(-6)} fue asegurado. Esperando confirmación del cliente para liberar los fondos.`,
+          message: `El pago de la factura #${invoice.id.slice(-6)} fue asegurado. Esperando confirmación del cliente para liberar los fondos.`,
           isRead: false,
           timestamp: now,
-          relatedEntityId: paidInvoice!.jobId,
-      }]);
+          relatedEntityId: invoice.jobId,
+      };
+      await setDoc(doc(db, 'notifications', notifId), cleanNotification);
+
+      showToast(t('payment successful funds held securely'), 'success');
+    } catch (err: any) {
+      console.error('Failed to process payment:', err);
+      showToast(`Error processing payment: ${err?.message || err}`, 'error');
     }
-    showToast(t('payment successful funds held securely'), 'success');
   };
 
   const handleUpdateJobLocation = async (jobId: string, location: string, coordinates: Coordinates) => {
