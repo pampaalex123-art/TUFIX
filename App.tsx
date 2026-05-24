@@ -1910,7 +1910,7 @@ const AppInner: React.FC = () => {
           phoneCode === '+54'  ? 'argentina' :
           undefined;
         return <MyJobsScreen
-          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
+          jobRequests={(jobRequests || []).filter(j => j.user?.id === currentUser?.id || j.user?.id === auth.currentUser?.uid)}
           invoices={invoices}
           workers={workers}
           userCountry={userCountry}
