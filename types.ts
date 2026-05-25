@@ -296,3 +296,17 @@ export interface Dispute {
         refundAmount?: number; // Only for partial refund
     };
 }
+
+export interface CallSession {
+  id: string;
+  callerId: string;
+  callerName: string;
+  callerAvatarUrl: string;
+  receiverId: string;
+  receiverName: string;
+  receiverAvatarUrl: string;
+  status: 'ringing' | 'connected' | 'rejected' | 'cancelled' | 'ended';
+  createdAt: string;
+  answeredAt?: string;
+  endedAt?: string;
+}

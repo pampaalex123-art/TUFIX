@@ -6,8 +6,6 @@ import PaymentModal from './PaymentModal';
 import BoliviaPaymentModal from './BoliviaPaymentModal';
 import ReceiptModal from './ReceiptModal';
 import InvoiceCard from './InvoiceCard';
-import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { storage } from '../../firebase';
 
 interface MessagingScreenProps {
   currentUser: User | Worker;
@@ -20,12 +18,13 @@ interface MessagingScreenProps {
   onUpdateJobLocation?: (jobId: string, location: string, coordinates: Coordinates) => Promise<void>;
   onMarkAsRead: (otherParticipantId: string) => void;
   onViewProfile?: (participant: User | Worker) => void;
+  onStartCall?: () => void;
   onBack: () => void;
   isReadOnly?: boolean;
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }
 
-const compressImage = (file: File): Promise<Blob> => {
+const compressImageToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -34,7 +33,7 @@ const compressImage = (file: File): Promise<Blob> => {
         const canvas = document.createElement('canvas');
         let width = img.width;
         let height = img.height;
-        const MAX_DIM = 800;
+        const MAX_DIM = 600;
         if (width > height) {
           if (width > MAX_DIM) {
             height = Math.round((height * MAX_DIM) / width);
@@ -50,17 +49,12 @@ const compressImage = (file: File): Promise<Blob> => {
         canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(file);
+          resolve(e.target?.result as string);
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        canvas.toBlob((blob) => {
-          if (blob) {
-            resolve(blob);
-          } else {
-            resolve(file);
-          }
-        }, 'image/jpeg', 0.7);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+        resolve(dataUrl);
       };
       img.onerror = () => reject(new Error('Failed to load image for compression'));
       img.src = e.target?.result as string;
@@ -70,7 +64,18 @@ const compressImage = (file: File): Promise<Blob> => {
   });
 };
 
-const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherParticipant, messages, invoices, jobRequests = [], onSendMessage, onPayInvoice, onUpdateJobLocation, onMarkAsRead, onViewProfile, onBack, isReadOnly = false, t }) => {
+const readVideoAsBase64 = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      resolve(e.target?.result as string);
+    };
+    reader.onerror = () => reject(new Error('Failed to read video file'));
+    reader.readAsDataURL(file);
+  });
+};
+
+const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherParticipant, messages, invoices, jobRequests = [], onSendMessage, onPayInvoice, onUpdateJobLocation, onMarkAsRead, onViewProfile, onStartCall, onBack, isReadOnly = false, t }) => {
   const [newMessage, setNewMessage] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [mediaPreview, setMediaPreview] = useState<{ url: string; type: 'image' | 'video' } | null>(null);
@@ -124,45 +129,43 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
     setIsUploading(true);
     setUploadProgress(0);
     try {
-      let fileToUpload: Blob | File = selectedFile;
       const isVideo = selectedFile.type.startsWith('video/');
       
-      if (!isVideo) {
-        try {
-          fileToUpload = await compressImage(selectedFile);
-        } catch (compErr) {
-          console.warn('Image compression failed, using original file:', compErr);
-        }
-      }
-      
-      const folder = isVideo ? 'chat_videos' : 'chat_images';
-      const fileExtension = selectedFile.name.split('.').pop() || (isVideo ? 'mp4' : 'jpg');
-      const storageRef = ref(storage, `${folder}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`);
-      
-      const uploadTask = uploadBytesResumable(storageRef, fileToUpload);
-      
-      await new Promise<void>((resolve, reject) => {
-        uploadTask.on(
-          'state_changed',
-          (snapshot) => {
-            const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-            setUploadProgress(progress);
-          },
-          (error) => {
-            reject(error);
-          },
-          () => {
-            resolve();
-          }
-        );
-      });
-      
-      const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-      
       if (isVideo) {
-        onSendMessage(otherParticipant.id, { videoUrl: downloadUrl });
+        if (selectedFile.size > 750 * 1024) {
+          alert('El video es demasiado grande. Por favor, selecciona un video de menos de 750 KB.');
+          setIsUploading(false);
+          setUploadProgress(null);
+          return;
+        }
+        
+        // Simulate progress for smooth UI experience
+        let progress = 0;
+        const interval = setInterval(() => {
+          progress += 10;
+          if (progress >= 90) clearInterval(interval);
+          setUploadProgress(progress);
+        }, 100);
+
+        const base64Video = await readVideoAsBase64(selectedFile);
+        clearInterval(interval);
+        setUploadProgress(100);
+        
+        onSendMessage(otherParticipant.id, { videoUrl: base64Video });
       } else {
-        onSendMessage(otherParticipant.id, { imageUrl: downloadUrl });
+        // Simulate progress for smooth UI experience
+        let progress = 0;
+        const interval = setInterval(() => {
+          progress += 15;
+          if (progress >= 90) clearInterval(interval);
+          setUploadProgress(progress);
+        }, 80);
+
+        const base64Image = await compressImageToBase64(selectedFile);
+        clearInterval(interval);
+        setUploadProgress(100);
+        
+        onSendMessage(otherParticipant.id, { imageUrl: base64Image });
       }
       
       if (mediaPreview?.url) {
@@ -171,8 +174,8 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
       setSelectedFile(null);
       setMediaPreview(null);
     } catch (err: any) {
-      console.error('Failed to upload media:', err);
-      alert('Error al subir archivo: ' + err.message);
+      console.error('Failed to send media:', err);
+      alert('Error al enviar archivo: ' + err.message);
     } finally {
       setIsUploading(false);
       setUploadProgress(null);
@@ -236,7 +239,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
             </div>
           )}
           {/* Header */}
-          <div className="flex items-center p-4 border-b">
+          <div className="flex items-center justify-between p-4 border-b">
             <div 
               className={`flex items-center ${onViewProfile ? 'cursor-pointer hover:opacity-80 transition-opacity' : ''}`}
               onClick={() => onViewProfile && onViewProfile(otherParticipant)}
@@ -247,14 +250,27 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
                 {isReadOnly && <p className="text-xs text-black">{t('in conversation with', { name: currentUser.name })}</p>}
               </div>
             </div>
-            {!isReadOnly && hasUnreadMessages && (
+            <div className="flex items-center space-x-3">
+              {!isReadOnly && hasUnreadMessages && (
+                  <button 
+                      onClick={() => onMarkAsRead(otherParticipant.id)} 
+                      className="text-sm font-semibold text-purple-600 hover:underline focus:outline-none"
+                  >
+                      {t('mark_all_as_read')}
+                  </button>
+              )}
+              {!isReadOnly && onStartCall && (
                 <button 
-                    onClick={() => onMarkAsRead(otherParticipant.id)} 
-                    className="ml-auto text-sm font-semibold text-purple-600 hover:underline focus:outline-none"
+                  onClick={onStartCall}
+                  className="p-2 bg-purple-100 hover:bg-purple-200 text-purple-600 rounded-full transition-all flex items-center justify-center shadow-sm"
+                  title="Llamar"
                 >
-                    {t('mark_all_as_read')}
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.58c0-1.02.82-1.84 1.84-1.84h3c.89 0 1.63.63 1.78 1.5l.65 3.7a1.84 1.84 0 01-.89 1.93l-1.92 1.1a15.82 15.82 0 006.8 6.8l1.1-1.92a1.84 1.84 0 011.93-.89l3.7.65c.87.15 1.5.89 1.5 1.78v3c0 1.02-.82 1.84-1.84 1.84H20a17.84 17.84 0 01-17.84-17.84v-.24z" />
+                  </svg>
                 </button>
-            )}
+              )}
+            </div>
           </div>
 
           {/* Messages */}

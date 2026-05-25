@@ -34,9 +34,9 @@ import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, query, where } from 'firebase/firestore';
 import { useTranslations, Language } from './components/shared/LoginScreen';
-import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates } from './types';
+import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates, CallSession } from './types';
 import AiSupportBubble from './components/shared/AiSupportBubble';
 import { Content } from '@google/genai';
 import WorkerVerificationScreen from './components/worker/WorkerVerificationScreen';
@@ -93,6 +93,96 @@ type View =
   | { screen: 'CONFIRMATION' }
   | { screen: 'ROLE_SELECTOR'; user: User };
 
+// Audio Synthesizer variables for VoIP calling
+let ringtoneInterval: any = null;
+let ringtoneAudioContext: AudioContext | null = null;
+let dialtoneInterval: any = null;
+let dialtoneAudioContext: AudioContext | null = null;
+
+const startRingtone = () => {
+  if (ringtoneInterval) return;
+  try {
+    ringtoneAudioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const playRingSequence = () => {
+      if (!ringtoneAudioContext) return;
+      const now = ringtoneAudioContext.currentTime;
+      const osc1 = ringtoneAudioContext.createOscillator();
+      const osc2 = ringtoneAudioContext.createOscillator();
+      const gainNode = ringtoneAudioContext.createGain();
+      osc1.frequency.value = 440;
+      osc2.frequency.value = 480;
+      osc1.connect(gainNode);
+      osc2.connect(gainNode);
+      gainNode.connect(ringtoneAudioContext.destination);
+      gainNode.gain.setValueAtTime(0, now);
+      gainNode.gain.linearRampToValueAtTime(0.15, now + 0.1);
+      gainNode.gain.setValueAtTime(0.15, now + 1.2);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 1.4);
+      osc2.stop(now + 1.4);
+    };
+    playRingSequence();
+    ringtoneInterval = setInterval(playRingSequence, 3000);
+  } catch (e) {
+    console.error("Failed to play ringtone", e);
+  }
+};
+
+const stopRingtone = () => {
+  if (ringtoneInterval) {
+    clearInterval(ringtoneInterval);
+    ringtoneInterval = null;
+  }
+  if (ringtoneAudioContext) {
+    ringtoneAudioContext.close().catch(console.error);
+    ringtoneAudioContext = null;
+  }
+};
+
+const startDialtone = () => {
+  if (dialtoneInterval) return;
+  try {
+    dialtoneAudioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const playDialtoneSequence = () => {
+      if (!dialtoneAudioContext) return;
+      const now = dialtoneAudioContext.currentTime;
+      const osc1 = dialtoneAudioContext.createOscillator();
+      const osc2 = dialtoneAudioContext.createOscillator();
+      const gainNode = dialtoneAudioContext.createGain();
+      osc1.frequency.value = 350;
+      osc2.frequency.value = 440;
+      osc1.connect(gainNode);
+      osc2.connect(gainNode);
+      gainNode.connect(dialtoneAudioContext.destination);
+      gainNode.gain.setValueAtTime(0, now);
+      gainNode.gain.linearRampToValueAtTime(0.1, now + 0.05);
+      gainNode.gain.setValueAtTime(0.1, now + 1.0);
+      gainNode.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 1.2);
+      osc2.stop(now + 1.2);
+    };
+    playDialtoneSequence();
+    dialtoneInterval = setInterval(playDialtoneSequence, 4000);
+  } catch (e) {
+    console.error("Failed to play dialtone", e);
+  }
+};
+
+const stopDialtone = () => {
+  if (dialtoneInterval) {
+    clearInterval(dialtoneInterval);
+    dialtoneInterval = null;
+  }
+  if (dialtoneAudioContext) {
+    dialtoneAudioContext.close().catch(console.error);
+    dialtoneAudioContext = null;
+  }
+};
+
 const AppInner: React.FC = () => {
   const { language, setLanguage, t } = useTranslations();
   const { showAlert, showConfirm, showPrompt } = useDialog();
@@ -120,6 +210,187 @@ const AppInner: React.FC = () => {
   const [userType, setUserType] = useLocalStorage<UserType | null>('userType_v5', null);
   const [currentSessionId, setCurrentSessionId] = useLocalStorage<string | null>('activeSessionId_v5', null);
   const [view, setView] = useState<View>({ screen: 'AUTH' });
+
+  // VoIP call state
+  const [activeCall, setActiveCall] = useState<CallSession | null>(null);
+  const [callDuration, setCallDuration] = useState(0);
+
+  // Listen for incoming calls targeting current user
+  useEffect(() => {
+    if (!currentUser) {
+      setActiveCall(null);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'calls'),
+      where('receiverId', '==', currentUser.id),
+      where('status', '==', 'ringing')
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      snapshot.docChanges().forEach((change) => {
+        if (change.type === 'added') {
+          const callData = change.doc.data() as CallSession;
+          setActiveCall((prev) => {
+            if (prev) {
+              // We are busy, automatically reject incoming call
+              updateDoc(doc(db, 'calls', change.doc.id), { status: 'rejected' });
+              return prev;
+            }
+            startRingtone();
+            return callData;
+          });
+        }
+      });
+    });
+
+    return () => unsubscribe();
+  }, [currentUser?.id]);
+
+  // Listen to active call updates
+  useEffect(() => {
+    if (!activeCall) {
+      stopRingtone();
+      stopDialtone();
+      return;
+    }
+
+    const callRef = doc(db, 'calls', activeCall.id);
+    const unsubscribe = onSnapshot(callRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const callData = snapshot.data() as CallSession;
+        setActiveCall(callData);
+
+        if (callData.status === 'ringing') {
+          if (callData.callerId === currentUser?.id) {
+            startDialtone();
+          } else {
+            startRingtone();
+          }
+        } else if (callData.status === 'connected') {
+          stopRingtone();
+          stopDialtone();
+        } else {
+          stopRingtone();
+          stopDialtone();
+          
+          if (callData.status === 'rejected') {
+            showToast(t('Llamada rechazada'), 'info');
+          } else if (callData.status === 'ended') {
+            showToast(t('Llamada terminada'), 'info');
+          } else if (callData.status === 'cancelled') {
+            showToast(t('Llamada cancelada'), 'info');
+          }
+
+          const timeout = setTimeout(() => {
+            setActiveCall(prev => prev?.id === callData.id ? null : prev);
+          }, 1500);
+          return () => clearTimeout(timeout);
+        }
+      } else {
+        setActiveCall(null);
+        stopRingtone();
+        stopDialtone();
+      }
+    });
+
+    return () => unsubscribe();
+  }, [activeCall?.id, currentUser?.id]);
+
+  // Call duration counter
+  useEffect(() => {
+    let timer: any = null;
+    if (activeCall?.status === 'connected') {
+      timer = setInterval(() => {
+        setCallDuration(prev => prev + 1);
+      }, 1000);
+    } else {
+      setCallDuration(0);
+    }
+    return () => clearInterval(timer);
+  }, [activeCall?.status]);
+
+  const handleStartCall = async (receiver: User | Worker) => {
+    if (!currentUser) return;
+    const callId = `call-${Date.now()}`;
+    const newCall: CallSession = {
+      id: callId,
+      callerId: currentUser.id,
+      callerName: currentUser.name,
+      callerAvatarUrl: currentUser.avatarUrl,
+      receiverId: receiver.id,
+      receiverName: receiver.name,
+      receiverAvatarUrl: receiver.avatarUrl,
+      status: 'ringing',
+      createdAt: new Date().toISOString()
+    };
+    try {
+      await setDoc(doc(db, 'calls', callId), newCall);
+      setActiveCall(newCall);
+      startDialtone();
+      sendNotification(receiver.id, 'status_update', `Llamada entrante de ${currentUser.name}...`, callId);
+    } catch (err) {
+      console.error("Failed to start call:", err);
+      showToast("Error al iniciar llamada", "error");
+    }
+  };
+
+  const handleAnswerCall = async () => {
+    if (!activeCall) return;
+    stopRingtone();
+    try {
+      await updateDoc(doc(db, 'calls', activeCall.id), {
+        status: 'connected',
+        answeredAt: new Date().toISOString()
+      });
+    } catch (err) {
+      console.error("Failed to answer call:", err);
+    }
+  };
+
+  const handleDeclineCall = async () => {
+    if (!activeCall) return;
+    stopRingtone();
+    try {
+      await updateDoc(doc(db, 'calls', activeCall.id), {
+        status: 'rejected',
+        endedAt: new Date().toISOString()
+      });
+      setActiveCall(null);
+    } catch (err) {
+      console.error("Failed to decline call:", err);
+    }
+  };
+
+  const handleCancelCall = async () => {
+    if (!activeCall) return;
+    stopDialtone();
+    try {
+      await updateDoc(doc(db, 'calls', activeCall.id), {
+        status: 'cancelled',
+        endedAt: new Date().toISOString()
+      });
+      setActiveCall(null);
+    } catch (err) {
+      console.error("Failed to cancel call:", err);
+    }
+  };
+
+  const handleEndCall = async () => {
+    if (!activeCall) return;
+    stopRingtone();
+    stopDialtone();
+    try {
+      await updateDoc(doc(db, 'calls', activeCall.id), {
+        status: 'ended',
+        endedAt: new Date().toISOString()
+      });
+      setActiveCall(null);
+    } catch (err) {
+      console.error("Failed to end call:", err);
+    }
+  };
 
   useEffect(() => {
     // Handle Mercado Pago confirmation redirect
@@ -1666,6 +1937,153 @@ const AppInner: React.FC = () => {
     setDisputes([]);
   };
 
+  const formatDuration = (sec: number) => {
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = (sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  const renderCallOverlay = () => {
+    if (!activeCall) return null;
+    const isCaller = activeCall.callerId === currentUser?.id;
+    const peerName = isCaller ? activeCall.receiverName : activeCall.callerName;
+    const peerAvatar = isCaller ? activeCall.receiverAvatarUrl : activeCall.callerAvatarUrl;
+    
+    let statusText = '';
+    if (activeCall.status === 'ringing') {
+      statusText = isCaller ? 'Llamando...' : 'Llamada entrante...';
+    } else if (activeCall.status === 'connected') {
+      statusText = formatDuration(callDuration);
+    } else if (activeCall.status === 'rejected') {
+      statusText = 'Llamada rechazada';
+    } else if (activeCall.status === 'cancelled') {
+      statusText = 'Llamada cancelada';
+    } else if (activeCall.status === 'ended') {
+      statusText = 'Llamada terminada';
+    }
+
+    return (
+      <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-between p-8 bg-slate-950/95 backdrop-blur-xl text-white select-none">
+        <style>{`
+          @keyframes ring-pulse {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.18); opacity: 0.4; }
+            100% { transform: scale(1.4); opacity: 0; }
+          }
+          .animate-ring-1 { animation: ring-pulse 2s infinite ease-out; }
+          .animate-ring-2 { animation: ring-pulse 2s infinite ease-out 0.6s; }
+          .animate-ring-3 { animation: ring-pulse 2s infinite ease-out 1.2s; }
+        `}</style>
+
+        {/* Top bar */}
+        <div className="flex flex-col items-center mt-12 space-y-2">
+          <div className="flex items-center space-x-2 bg-white/10 px-4 py-1.5 rounded-full backdrop-blur-md">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 text-purple-400 animate-pulse">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+            </svg>
+            <span className="text-xs font-semibold tracking-wider uppercase text-purple-200">Llamada de voz TUFIX</span>
+          </div>
+        </div>
+
+        {/* Middle / Avatar area */}
+        <div className="relative flex flex-col items-center justify-center my-auto">
+          {/* Pulsating rings */}
+          {activeCall.status === 'ringing' && (
+            <>
+              <div className="absolute w-44 h-44 rounded-full border border-purple-500/30 animate-ring-1" />
+              <div className="absolute w-44 h-44 rounded-full border border-purple-400/20 animate-ring-2" />
+              <div className="absolute w-44 h-44 rounded-full border border-purple-300/10 animate-ring-3" />
+            </>
+          )}
+
+          <div className="relative w-40 h-40 rounded-full p-1 bg-gradient-to-tr from-purple-600 to-pink-500 shadow-2xl z-10">
+            <img 
+              src={peerAvatar} 
+              alt={peerName} 
+              className="w-full h-full object-cover rounded-full border-4 border-slate-950"
+            />
+            {activeCall.status === 'connected' && (
+              <span className="absolute bottom-2 right-2 w-6 h-6 bg-emerald-500 rounded-full border-4 border-slate-950 flex items-center justify-center">
+                <span className="w-2 h-2 bg-white rounded-full animate-ping" />
+              </span>
+            )}
+          </div>
+
+          <h3 className="mt-8 text-3xl font-extrabold tracking-tight text-white">{peerName}</h3>
+          <p className={`mt-2 text-base font-semibold tracking-wide ${activeCall.status === 'connected' ? 'text-emerald-400 font-mono' : 'text-slate-400 animate-pulse'}`}>
+            {statusText}
+          </p>
+        </div>
+
+        {/* Action Button Bar */}
+        <div className="flex flex-col items-center w-full max-w-sm mb-12 space-y-8">
+          {/* Audio feature placeholders */}
+          {activeCall.status === 'connected' && (
+            <div className="flex items-center justify-center space-x-12 w-full">
+              <button className="flex flex-col items-center space-y-2 opacity-60 hover:opacity-100 transition-opacity">
+                <div className="p-3 bg-white/10 rounded-full hover:bg-white/20 transition-all">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                  </svg>
+                </div>
+                <span className="text-xs font-medium text-slate-300">Silenciar</span>
+              </button>
+              
+              <button className="flex flex-col items-center space-y-2 opacity-60 hover:opacity-100 transition-opacity">
+                <div className="p-3 bg-white/10 rounded-full hover:bg-white/20 transition-all">
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+                  </svg>
+                </div>
+                <span className="text-xs font-medium text-slate-300">Altavoz</span>
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center justify-center space-x-8 w-full">
+            {/* Answer / Decline buttons for Receiver */}
+            {!isCaller && activeCall.status === 'ringing' ? (
+              <>
+                <button 
+                  onClick={handleDeclineCall}
+                  className="p-5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-full transition-all shadow-lg flex items-center justify-center"
+                  title="Rechazar"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-8 h-8 rotate-[135deg]">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.58c0-1.02.82-1.84 1.84-1.84h3c.89 0 1.63.63 1.78 1.5l.65 3.7a1.84 1.84 0 01-.89 1.93l-1.92 1.1a15.82 15.82 0 006.8 6.8l1.1-1.92a1.84 1.84 0 011.93-.89l3.7.65c.87.15 1.5.89 1.5 1.78v3c0 1.02-.82 1.84-1.84 1.84H20a17.84 17.84 0 01-17.84-17.84v-.24z" />
+                  </svg>
+                </button>
+
+                <button 
+                  onClick={handleAnswerCall}
+                  className="p-5 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white rounded-full transition-all shadow-lg flex items-center justify-center animate-bounce"
+                  title="Contestar"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-8 h-8">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.58c0-1.02.82-1.84 1.84-1.84h3c.89 0 1.63.63 1.78 1.5l.65 3.7a1.84 1.84 0 01-.89 1.93l-1.92 1.1a15.82 15.82 0 006.8 6.8l1.1-1.92a1.84 1.84 0 011.93-.89l3.7.65c.87.15 1.5.89 1.5 1.78v3c0 1.02-.82 1.84-1.84 1.84H20a17.84 17.84 0 01-17.84-17.84v-.24z" />
+                  </svg>
+                </button>
+              </>
+            ) : (
+              /* Hang Up button */
+              (activeCall.status === 'ringing' || activeCall.status === 'connected') && (
+                <button 
+                  onClick={isCaller && activeCall.status === 'ringing' ? handleCancelCall : handleEndCall}
+                  className="p-5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-full transition-all shadow-lg flex items-center justify-center"
+                  title="Colgar"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-8 h-8 rotate-[135deg]">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.58c0-1.02.82-1.84 1.84-1.84h3c.89 0 1.63.63 1.78 1.5l.65 3.7a1.84 1.84 0 01-.89 1.93l-1.92 1.1a15.82 15.82 0 006.8 6.8l1.1-1.92a1.84 1.84 0 011.93-.89l3.7.65c.87.15 1.5.89 1.5 1.78v3c0 1.02-.82 1.84-1.84 1.84H20a17.84 17.84 0 01-17.84-17.84v-.24z" />
+                  </svg>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const renderContent = () => {
     switch (view.screen) {
       case 'AUTH':
@@ -1865,6 +2283,7 @@ const AppInner: React.FC = () => {
             onUpdateJobLocation={handleUpdateJobLocation}
             onMarkAsRead={handleMarkMessagesAsRead}
             onViewProfile={handleViewParticipantProfile}
+            onStartCall={() => handleStartCall(otherParticipant as User | Worker)}
             onBack={() => {
               if (view.backView) {
                 setView(view.backView);
@@ -2163,6 +2582,7 @@ const AppInner: React.FC = () => {
           simple={true}
         />
       )}
+      {renderCallOverlay()}
     </div>
   );
 };
