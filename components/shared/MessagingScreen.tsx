@@ -77,6 +77,48 @@ const readVideoAsBase64 = (file: File): Promise<string> => {
   });
 };
 
+const uploadToTmpFiles = (file: File, onProgress: (progress: number) => void): Promise<string> => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', 'https://tmpfiles.org/api/v1/upload', true);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        const progress = Math.round((event.loaded / event.total) * 100);
+        onProgress(progress);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status === 200) {
+        try {
+          const response = JSON.parse(xhr.responseText);
+          if (response.status === 'success' && response.data?.url) {
+            const url = response.data.url;
+            const directUrl = url.replace('https://tmpfiles.org/', 'https://tmpfiles.org/dl/');
+            resolve(directUrl);
+          } else {
+            reject(new Error('Unexpected response format from tmpfiles.org'));
+          }
+        } catch (e) {
+          reject(new Error('Failed to parse response from tmpfiles.org'));
+        }
+      } else {
+        reject(new Error(`Upload failed with status ${xhr.status}`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error during upload to tmpfiles.org'));
+    };
+
+    xhr.send(formData);
+  });
+};
+
 const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherParticipant, messages, invoices, jobRequests = [], onSendMessage, onPayInvoice, onUpdateJobLocation, onMarkAsRead, onViewProfile, onStartCall, onBack, isReadOnly = false, t }) => {
   const [newMessage, setNewMessage] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -141,28 +183,51 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
           return;
         }
         
-        // Upload to Firebase Storage
+        // Upload to Firebase Storage with a public upload fallback if it fails or hangs
         const fileExtension = selectedFile.name.split('.').pop() || 'mp4';
         const storageRef = ref(storage, `chat_videos/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`);
         const uploadTask = uploadBytesResumable(storageRef, selectedFile);
         
-        await new Promise<void>((resolve, reject) => {
-          uploadTask.on(
-            'state_changed',
-            (snapshot) => {
-              const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-              setUploadProgress(progress);
-            },
-            (error) => {
-              reject(error);
-            },
-            () => {
-              resolve();
+        let downloadUrl = '';
+        try {
+          let didProgress = false;
+          const timeoutId = setTimeout(() => {
+            if (!didProgress) {
+              console.log("Firebase storage upload timed out at 0%. Cancelling and falling back.");
+              uploadTask.cancel();
             }
-          );
-        });
+          }, 3500);
 
-        const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+          await new Promise<void>((resolve, reject) => {
+            uploadTask.on(
+              'state_changed',
+              (snapshot) => {
+                if (snapshot.bytesTransferred > 0) {
+                  didProgress = true;
+                  clearTimeout(timeoutId);
+                }
+                const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+                setUploadProgress(progress);
+              },
+              (error) => {
+                clearTimeout(timeoutId);
+                reject(error);
+              },
+              () => {
+                clearTimeout(timeoutId);
+                resolve();
+              }
+            );
+          });
+          downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+        } catch (err: any) {
+          console.warn("Firebase Storage upload failed or was canceled. Trying tmpfiles.org fallback:", err);
+          setUploadProgress(0);
+          downloadUrl = await uploadToTmpFiles(selectedFile, (progress) => {
+            setUploadProgress(progress);
+          });
+        }
+        
         onSendMessage(otherParticipant.id, { videoUrl: downloadUrl });
       } else {
         // Simulate progress for smooth UI experience

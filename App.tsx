@@ -34,7 +34,7 @@ import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, query, where } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, query, where, arrayUnion } from 'firebase/firestore';
 import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates, CallSession } from './types';
 import AiSupportBubble from './components/shared/AiSupportBubble';
@@ -215,6 +215,115 @@ const AppInner: React.FC = () => {
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [callDuration, setCallDuration] = useState(0);
 
+  // WebRTC calling refs and configuration
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const addedCandidatesRef = useRef<Set<string>>(new Set());
+
+  const peerConnectionConfig = {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' }
+    ]
+  };
+
+  const cleanUpCall = () => {
+    stopRingtone();
+    stopDialtone();
+    
+    if (localStreamRef.current) {
+      try {
+        localStreamRef.current.getTracks().forEach(track => track.stop());
+      } catch (e) {
+        console.error("Error stopping local tracks:", e);
+      }
+      localStreamRef.current = null;
+    }
+    
+    if (peerConnectionRef.current) {
+      try {
+        peerConnectionRef.current.close();
+      } catch (e) {
+        console.error("Error closing peer connection:", e);
+      }
+      peerConnectionRef.current = null;
+    }
+    
+    if (remoteAudioRef.current) {
+      try {
+        remoteAudioRef.current.srcObject = null;
+        remoteAudioRef.current.remove();
+      } catch (e) {
+        console.error("Error removing remote audio element:", e);
+      }
+      remoteAudioRef.current = null;
+    }
+    
+    addedCandidatesRef.current.clear();
+  };
+
+  const handleCandidatesUpdate = async (candidates: string[]) => {
+    const pc = peerConnectionRef.current;
+    if (!pc || !pc.remoteDescription) return;
+    
+    for (const candidateStr of candidates) {
+      if (!addedCandidatesRef.current.has(candidateStr)) {
+        addedCandidatesRef.current.add(candidateStr);
+        try {
+          const candidateData = JSON.parse(candidateStr);
+          await pc.addIceCandidate(new RTCIceCandidate(candidateData));
+        } catch (e) {
+          console.error("Error adding ICE candidate:", e);
+        }
+      }
+    }
+  };
+
+  const initPeerConnection = async (callId: string, isCaller: boolean) => {
+    // 1. Get mic access
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    localStreamRef.current = stream;
+
+    // 2. Create peer connection
+    const pc = new RTCPeerConnection(peerConnectionConfig);
+    peerConnectionRef.current = pc;
+
+    // 3. Add tracks
+    stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+    // 4. Handle ICE candidates
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        const candidateStr = JSON.stringify(event.candidate.toJSON());
+        const fieldName = isCaller ? 'callerCandidates' : 'receiverCandidates';
+        updateDoc(doc(db, 'messages', callId), {
+          [fieldName]: arrayUnion(candidateStr)
+        }).catch(e => console.error("Error saving ICE candidate to Firestore:", e));
+      }
+    };
+
+    // 5. Handle remote stream
+    pc.ontrack = (event) => {
+      const remoteStream = event.streams[0];
+      if (remoteStream) {
+        if (!remoteAudioRef.current) {
+          const audio = document.createElement('audio');
+          audio.id = 'remoteAudio';
+          audio.autoplay = true;
+          audio.style.display = 'none';
+          document.body.appendChild(audio);
+          remoteAudioRef.current = audio;
+        }
+        remoteAudioRef.current.srcObject = remoteStream;
+        remoteAudioRef.current.play().catch(e => console.error("Error playing remote audio:", e));
+      }
+    };
+
+    return pc;
+  };
+
   // Listen for incoming calls targeting current user
   useEffect(() => {
     if (!currentUser) {
@@ -251,13 +360,12 @@ const AppInner: React.FC = () => {
   // Listen to active call updates
   useEffect(() => {
     if (!activeCall) {
-      stopRingtone();
-      stopDialtone();
+      cleanUpCall();
       return;
     }
 
     const callRef = doc(db, 'messages', activeCall.id);
-    const unsubscribe = onSnapshot(callRef, (snapshot) => {
+    const unsubscribe = onSnapshot(callRef, async (snapshot) => {
       if (snapshot.exists()) {
         const callData = snapshot.data() as CallSession;
         setActiveCall(callData);
@@ -271,9 +379,34 @@ const AppInner: React.FC = () => {
         } else if (callData.status === 'connected') {
           stopRingtone();
           stopDialtone();
+
+          // WebRTC signaling
+          const pc = peerConnectionRef.current;
+          if (pc) {
+            const isCaller = callData.callerId === currentUser?.id;
+            if (isCaller) {
+              // Caller: set remote description when receiver answers
+              if (callData.answer && !pc.remoteDescription) {
+                try {
+                  const answerDescription = new RTCSessionDescription(callData.answer as RTCSessionDescriptionInit);
+                  await pc.setRemoteDescription(answerDescription);
+                } catch (e) {
+                  console.error("Error setting remote answer description:", e);
+                }
+              }
+              // Caller: add receiver candidates
+              if (callData.receiverCandidates && callData.receiverCandidates.length > 0) {
+                await handleCandidatesUpdate(callData.receiverCandidates);
+              }
+            } else {
+              // Receiver: add caller candidates
+              if (callData.callerCandidates && callData.callerCandidates.length > 0) {
+                await handleCandidatesUpdate(callData.callerCandidates);
+              }
+            }
+          }
         } else {
-          stopRingtone();
-          stopDialtone();
+          cleanUpCall();
           
           if (callData.status === 'rejected') {
             showToast(t('Llamada rechazada'), 'info');
@@ -290,8 +423,7 @@ const AppInner: React.FC = () => {
         }
       } else {
         setActiveCall(null);
-        stopRingtone();
-        stopDialtone();
+        cleanUpCall();
       }
     });
 
@@ -314,18 +446,31 @@ const AppInner: React.FC = () => {
   const handleStartCall = async (receiver: User | Worker) => {
     if (!currentUser) return;
     const callId = `call-${Date.now()}`;
-    const newCall: CallSession = {
-      id: callId,
-      callerId: currentUser.id,
-      callerName: currentUser.name || currentUser.email || 'Usuario',
-      callerAvatarUrl: currentUser.avatarUrl || 'https://picsum.photos/seed/avatar/200',
-      receiverId: receiver.id,
-      receiverName: receiver.name || (receiver as any).email || 'Usuario',
-      receiverAvatarUrl: receiver.avatarUrl || 'https://picsum.photos/seed/avatar/200',
-      status: 'ringing',
-      createdAt: new Date().toISOString()
-    };
     try {
+      const pc = await initPeerConnection(callId, true);
+      const offerDescription = await pc.createOffer();
+      await pc.setLocalDescription(offerDescription);
+      
+      const offer = {
+        sdp: offerDescription.sdp,
+        type: offerDescription.type
+      };
+
+      const newCall: CallSession = {
+        id: callId,
+        callerId: currentUser.id,
+        callerName: currentUser.name || currentUser.email || 'Usuario',
+        callerAvatarUrl: currentUser.avatarUrl || 'https://picsum.photos/seed/avatar/200',
+        receiverId: receiver.id,
+        receiverName: receiver.name || (receiver as any).email || 'Usuario',
+        receiverAvatarUrl: receiver.avatarUrl || 'https://picsum.photos/seed/avatar/200',
+        status: 'ringing',
+        createdAt: new Date().toISOString(),
+        offer,
+        callerCandidates: [],
+        receiverCandidates: []
+      };
+
       await setDoc(doc(db, 'messages', callId), newCall);
       setActiveCall(newCall);
       startDialtone();
@@ -333,6 +478,7 @@ const AppInner: React.FC = () => {
     } catch (err: any) {
       console.error("Failed to start call:", err);
       showToast("Error al iniciar llamada: " + (err?.message || err), "error");
+      cleanUpCall();
     }
   };
 
@@ -340,18 +486,41 @@ const AppInner: React.FC = () => {
     if (!activeCall) return;
     stopRingtone();
     try {
+      const pc = await initPeerConnection(activeCall.id, false);
+      if (!activeCall.offer) {
+        throw new Error("No call offer from caller.");
+      }
+      
+      const offerDescription = new RTCSessionDescription(activeCall.offer as RTCSessionDescriptionInit);
+      await pc.setRemoteDescription(offerDescription);
+
+      const answerDescription = await pc.createAnswer();
+      await pc.setLocalDescription(answerDescription);
+
+      const answer = {
+        sdp: answerDescription.sdp,
+        type: answerDescription.type
+      };
+
       await updateDoc(doc(db, 'messages', activeCall.id), {
+        answer,
         status: 'connected',
         answeredAt: new Date().toISOString()
       });
-    } catch (err) {
+
+      if (activeCall.callerCandidates && activeCall.callerCandidates.length > 0) {
+        await handleCandidatesUpdate(activeCall.callerCandidates);
+      }
+    } catch (err: any) {
       console.error("Failed to answer call:", err);
+      showToast("Error al contestar la llamada: " + (err?.message || err), "error");
+      cleanUpCall();
     }
   };
 
   const handleDeclineCall = async () => {
     if (!activeCall) return;
-    stopRingtone();
+    cleanUpCall();
     try {
       await updateDoc(doc(db, 'messages', activeCall.id), {
         status: 'rejected',
@@ -365,7 +534,7 @@ const AppInner: React.FC = () => {
 
   const handleCancelCall = async () => {
     if (!activeCall) return;
-    stopDialtone();
+    cleanUpCall();
     try {
       await updateDoc(doc(db, 'messages', activeCall.id), {
         status: 'cancelled',
@@ -379,8 +548,7 @@ const AppInner: React.FC = () => {
 
   const handleEndCall = async () => {
     if (!activeCall) return;
-    stopRingtone();
-    stopDialtone();
+    cleanUpCall();
     try {
       await updateDoc(doc(db, 'messages', activeCall.id), {
         status: 'ended',

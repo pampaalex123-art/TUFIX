@@ -309,4 +309,8 @@ export interface CallSession {
   createdAt: string;
   answeredAt?: string;
   endedAt?: string;
+  offer?: { sdp?: string; type?: string };
+  answer?: { sdp?: string; type?: string };
+  callerCandidates?: string[];
+  receiverCandidates?: string[];
 }
