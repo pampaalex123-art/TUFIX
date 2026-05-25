@@ -15,6 +15,21 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
   const [formData, setFormData] = useState<User>(user);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const initialCity = React.useMemo(() => {
+    if (!user.location || user.location === 'New City, NC') return '';
+    return user.location.split(',')[0].trim();
+  }, [user.location]);
+
+  const [city, setCity] = useState(initialCity);
+
+  React.useEffect(() => {
+    const countryName = formData.country === 'argentina' ? 'Argentina' : 'Bolivia';
+    setFormData(prev => ({
+      ...prev,
+      location: city ? `${city}, ${countryName}` : countryName
+    }));
+  }, [city, formData.country]);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
@@ -80,7 +95,7 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
             </div>
 
             {/* Country selector */}
-            <div className="md:col-span-2">
+            <div>
               <label htmlFor="country" className="block text-sm font-medium text-slate-600">País</label>
               <select
                 name="country"
@@ -92,6 +107,20 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
                 <option value="bolivia">🇧🇴 Bolivia</option>
                 <option value="argentina">🇦🇷 Argentina</option>
               </select>
+            </div>
+
+            {/* City input */}
+            <div>
+              <label htmlFor="city" className="block text-sm font-medium text-slate-600">Ciudad</label>
+              <input
+                type="text"
+                name="city"
+                id="city"
+                value={city}
+                onChange={e => setCity(e.target.value)}
+                placeholder="Ej: Santa Cruz, Buenos Aires"
+                className={inputStyles}
+              />
             </div>
           </div>
         </div>

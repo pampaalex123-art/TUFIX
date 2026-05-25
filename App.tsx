@@ -34,7 +34,7 @@ import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, setDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc } from 'firebase/firestore';
 import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates } from './types';
 import AiSupportBubble from './components/shared/AiSupportBubble';
@@ -289,7 +289,18 @@ const AppInner: React.FC = () => {
           console.log('Session invalidated. Logged in from another device.');
           showAlert('Se ha iniciado sesión en otro dispositivo. Se cerrará la sesión actual.', 'Sesión Cerrada');
           handleLogout();
+          return;
         }
+
+        // Sync profile data dynamically with local state and localStorage
+        const updatedUser = { ...data, id: snapshot.id } as any;
+        setCurrentUser(prev => {
+          if (!prev) return null;
+          if (JSON.stringify(prev) !== JSON.stringify(updatedUser)) {
+            return updatedUser;
+          }
+          return prev;
+        });
       }
     });
 
@@ -445,19 +456,25 @@ const AppInner: React.FC = () => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, formData.email, formData.password);
       const data = userCredential;
-      const error = null;
+      const uid = data.user?.uid;
+      if (!uid) throw new Error('No user UID returned from Firebase Auth');
 
       if (type === 'user') {
-        let user = users.find(u => (u.email || '').toLowerCase() === (formData.email || '').toLowerCase());
-        if (!user) {
-          // Recreate user if missing from local storage but exists in Supabase
+        const userDocRef = doc(db, 'users', uid);
+        const userDoc = await getDoc(userDocRef);
+        let user: User;
+
+        if (userDoc.exists()) {
+          user = { ...userDoc.data(), id: uid } as User;
+        } else {
+          // Recreate user if missing
           const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
           user = {
-            id: data.user?.uid || `user-${Date.now()}`,
+            id: uid,
             name: (formData.email || '').split('@')[0], // Fallback name
             email: formData.email,
             password: formData.password,
-            location: 'New City, NC',
+            location: '',
             avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
             signupDate: new Date().toISOString(),
             lastLoginDate: new Date().toISOString(),
@@ -468,20 +485,15 @@ const AppInner: React.FC = () => {
             verificationStatus: 'approved',
             userType: isAdminEmail ? 'admin' : 'user',
           };
-          setUsers(prev => {
-            if (prev.find(u => u.id === user!.id)) return prev;
-            return [...prev, user!];
-          });
+          await setDoc(userDocRef, user);
         }
 
-        if (user) {
-          if ((user.email || '').toLowerCase() === DUAL_ROLE_EMAIL.toLowerCase() && user.userType !== 'admin') {
-            user.userType = 'admin';
-            try {
-              await updateDoc(doc(db, 'users', user.id), { userType: 'admin' });
-            } catch (err) {
-              console.error('Failed to set userType to admin in Firestore:', err);
-            }
+        if ((user.email || '').toLowerCase() === DUAL_ROLE_EMAIL.toLowerCase() && user.userType !== 'admin') {
+          user.userType = 'admin';
+          try {
+            await updateDoc(doc(db, 'users', user.id), { userType: 'admin' });
+          } catch (err) {
+            console.error('Failed to set userType to admin in Firestore:', err);
           }
         }
 
@@ -503,17 +515,22 @@ const AppInner: React.FC = () => {
         }
         return null;
       } else if (type === 'worker') {
-        let worker = workers.find(w => (w.email || '').toLowerCase() === (formData.email || '').toLowerCase());
-        if (!worker) {
-          // Recreate worker if missing from local storage but exists in Supabase
+        const workerDocRef = doc(db, 'workers', uid);
+        const workerDoc = await getDoc(workerDocRef);
+        let worker: Worker;
+
+        if (workerDoc.exists()) {
+          worker = { ...workerDoc.data(), id: uid } as Worker;
+        } else {
+          // Recreate worker if missing
           worker = {
-            id: data.user?.uid || `worker-${Date.now()}`,
+            id: uid,
             name: (formData.email || '').split('@')[0], // Fallback name
             email: formData.email,
             password: formData.password,
             service: ServiceCategory.HANDYMAN,
             jobTypes: ['General Repairs'],
-            location: 'New City, NC',
+            location: '',
             regions: ['Downtown'],
             avgJobCost: { amount: 100, currency: 'USD' },
             bio: 'Restored service provider profile.',
@@ -536,10 +553,7 @@ const AppInner: React.FC = () => {
             verificationStatus: 'approved', // Auto-approve restored workers to avoid getting stuck
             userType: 'worker',
           };
-          setWorkers(prev => {
-            if (prev.find(w => w.id === worker!.id)) return prev;
-            return [...prev, worker!];
-          });
+          await setDoc(workerDocRef, worker);
         }
 
         if (worker.verificationStatus === 'pending') {
@@ -572,21 +586,19 @@ const AppInner: React.FC = () => {
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
       const data = userCredential;
-      const error = null;
+      const uid = data.user?.uid;
+      if (!uid) throw new Error('No user UID returned from Firebase Auth');
 
       if (type === 'user') {
-        if (users.some(u => (u.email || '').toLowerCase() === (formData.email || '').toLowerCase())) {
-          return 'An account with this email already exists. Please log in.';
-        }
         const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
         const newUser: User = {
-          id: data.user?.uid || `user-${Date.now()}`,
+          id: uid,
           name: formData.name,
           email: formData.email,
           password: formData.password,
-          location: 'New City, NC',
+          location: '',
           avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
           signupDate: new Date().toISOString(),
           lastLoginDate: new Date().toISOString(),
@@ -599,25 +611,23 @@ const AppInner: React.FC = () => {
           activeSessionId: newSessionId,
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
+        await setDoc(doc(db, 'users', uid), newUser);
         setUsers(prev => [...prev, newUser]);
         setCurrentUser(newUser);
         setUserType(newUser.userType as UserType);
         sendNotification(currentAdminId, 'new_registration', `New client signed up: ${newUser.name}.`, newUser.id);
         return null;
       } else if (type === 'worker') {
-        if (workers.some(w => (w.email || '').toLowerCase() === (formData.email || '').toLowerCase())) {
-          return 'An account with this email already exists. Please log in.';
-        }
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
         const newWorker: Worker = {
-          id: data.user?.uid || `worker-${Date.now()}`,
+          id: uid,
           name: formData.name,
           email: formData.email,
           password: formData.password,
           service: ServiceCategory.HANDYMAN,
           jobTypes: ['General Repairs'],
-          location: 'New City, NC',
+          location: '',
           regions: ['Downtown'],
           avgJobCost: { amount: 100, currency: 'USD' },
           bio: t('newly registered service provider'),
@@ -642,6 +652,7 @@ const AppInner: React.FC = () => {
           activeSessionId: newSessionId,
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
+        await setDoc(doc(db, 'workers', uid), newWorker);
         setWorkers(prev => [...prev, newWorker]);
         
         addWorkerToSpreadsheet(newWorker).catch(error => {
@@ -874,7 +885,7 @@ const AppInner: React.FC = () => {
     setView({ screen: 'LEAVE_REVIEW_FOR_USER', job });
   };
   
-  const handleUserReviewSubmit = (jobId: string, reviewData: { rating: number; comment: string }) => {
+  const handleUserReviewSubmit = async (jobId: string, reviewData: { rating: number; comment: string }) => {
     const newReview: Review = {
         author: currentUser!.name,
         date: new Date().toLocaleDateString('en-US', {month: 'long', year: 'numeric'}),
@@ -887,19 +898,33 @@ const AppInner: React.FC = () => {
     
     const job = jobRequests.find(j => j.id === jobId);
     if(job) {
+        let updatedWorker: Worker | null = null;
         setWorkers(prev => prev.map(w => {
             if (w.id === job.workerId) {
                 const currentReviews = w.reviews || [];
                 const newRating = ((w.rating * currentReviews.length) + reviewData.rating) / (currentReviews.length + 1);
-                return { ...w, rating: parseFloat(newRating.toFixed(2)), reviews: [...currentReviews, newReview] };
+                updatedWorker = { ...w, rating: parseFloat(newRating.toFixed(2)), reviews: [...currentReviews, newReview] };
+                return updatedWorker;
             }
             return w;
         }));
+
+        try {
+          await updateDoc(doc(db, 'jobRequests', jobId), { userReview: newReview });
+          if (updatedWorker) {
+            await updateDoc(doc(db, 'workers', job.workerId), {
+              rating: (updatedWorker as Worker).rating,
+              reviews: (updatedWorker as Worker).reviews
+            });
+          }
+        } catch (err) {
+          console.error('Failed to save user review to Firestore:', err);
+        }
     }
     setView({ screen: 'MY_JOBS' });
   };
 
-  const handleWorkerReviewSubmit = (jobId: string, reviewData: { rating: number; comment: string }) => {
+  const handleWorkerReviewSubmit = async (jobId: string, reviewData: { rating: number; comment: string }) => {
     const newReview: Review = {
         author: currentUser!.name,
         date: new Date().toLocaleDateString('en-US', {month: 'long', year: 'numeric'}),
@@ -912,14 +937,28 @@ const AppInner: React.FC = () => {
     
     const job = jobRequests.find(j => j.id === jobId);
     if(job) {
+        let updatedUser: User | null = null;
         setUsers(prev => prev.map(u => {
             if (u.id === job.user.id) {
                 const currentReviews = u.reviews || [];
                 const newRating = ((u.rating * currentReviews.length) + reviewData.rating) / (currentReviews.length + 1);
-                return { ...u, rating: parseFloat(newRating.toFixed(2)), reviews: [...currentReviews, newReview] };
+                updatedUser = { ...u, rating: parseFloat(newRating.toFixed(2)), reviews: [...currentReviews, newReview] };
+                return updatedUser;
             }
             return u;
         }));
+
+        try {
+          await updateDoc(doc(db, 'jobRequests', jobId), { workerReview: newReview });
+          if (updatedUser) {
+            await updateDoc(doc(db, 'users', job.user.id), {
+              rating: (updatedUser as User).rating,
+              reviews: (updatedUser as User).reviews
+            });
+          }
+        } catch (err) {
+          console.error('Failed to save worker review to Firestore:', err);
+        }
     }
     setView({ screen: 'WORKER_DASHBOARD' });
   };
@@ -1718,8 +1757,9 @@ const AppInner: React.FC = () => {
           t={t}
         />;
       case 'WORKER_PROFILE':
+        const liveWorker = workers.find(w => w.id === view.worker.id) || view.worker;
         return <WorkerProfile 
-          worker={view.worker} 
+          worker={liveWorker} 
           onBack={() => setView({ screen: 'USER_DASHBOARD' })}
           onContact={handleContact}
           onBookNow={handleBookNow} 
@@ -1886,8 +1926,9 @@ const AppInner: React.FC = () => {
             adminId={currentAdminId}
         />
       case 'ADMIN_CLIENT_PROFILE':
+        const liveClient = users.find(u => u.id === view.user.id) || view.user;
         return <ClientProfileAdminView
-            user={view.user}
+            user={liveClient}
             jobs={(jobRequests || []).filter(j => j.user.id === view.user.id)}
             workers={workers}
             messages={messages}
@@ -1897,8 +1938,9 @@ const AppInner: React.FC = () => {
             t={t}
         />
       case 'ADMIN_WORKER_PROFILE':
+        const liveAdminWorker = workers.find(w => w.id === view.worker.id) || view.worker;
         return <WorkerProfileAdminView
-            worker={view.worker}
+            worker={liveAdminWorker}
             jobs={(jobRequests || []).filter(j => j.workerId === view.worker.id)}
             users={users}
             messages={messages}

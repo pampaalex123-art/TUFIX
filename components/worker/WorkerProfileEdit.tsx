@@ -96,9 +96,24 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [newRegion, setNewRegion] = useState('');
   const [selectedCountry, setSelectedCountry] = useState<'argentina' | 'bolivia' | ''>((formData.country as any) || '');
-  const [selectedCity, setSelectedCity] = useState('');
+  const initialCity = useMemo(() => {
+    if (!formData.location || formData.location === 'New City, NC') return '';
+    const parts = formData.location.split(',');
+    return parts[0].trim();
+  }, [formData.location]);
+  const [selectedCity, setSelectedCity] = useState(initialCity);
   const [newCustomJobType, setNewCustomJobType] = useState('');
   const [customJobTypes, setCustomJobTypes] = useState<string[]>([]);
+
+  useEffect(() => {
+    setFormData(prev => ({
+      ...prev,
+      country: selectedCountry || undefined,
+      location: selectedCity && selectedCountry 
+        ? `${selectedCity}, ${selectedCountry === 'argentina' ? 'Argentina' : 'Bolivia'}`
+        : (selectedCountry ? (selectedCountry === 'argentina' ? 'Argentina' : 'Bolivia') : '')
+    }));
+  }, [selectedCountry, selectedCity]);
 
   // State for the override calendar
   const [calendarDate, setCalendarDate] = useState(new Date());
