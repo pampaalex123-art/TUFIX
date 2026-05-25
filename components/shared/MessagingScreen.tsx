@@ -6,7 +6,7 @@ import PaymentModal from './PaymentModal';
 import BoliviaPaymentModal from './BoliviaPaymentModal';
 import ReceiptModal from './ReceiptModal';
 import InvoiceCard from './InvoiceCard';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 import { storage } from '../../firebase';
 
 interface MessagingScreenProps {
@@ -75,6 +75,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [mediaPreview, setMediaPreview] = useState<{ url: string; type: 'image' | 'video' } | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isPaymentModalOpen, setPaymentModalOpen] = useState(false);
   const [isReceiptModalOpen, setReceiptModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
@@ -121,6 +122,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
   const handleSendMedia = async () => {
     if (!selectedFile) return;
     setIsUploading(true);
+    setUploadProgress(0);
     try {
       let fileToUpload: Blob | File = selectedFile;
       const isVideo = selectedFile.type.startsWith('video/');
@@ -137,8 +139,25 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
       const fileExtension = selectedFile.name.split('.').pop() || (isVideo ? 'mp4' : 'jpg');
       const storageRef = ref(storage, `${folder}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`);
       
-      await uploadBytes(storageRef, fileToUpload);
-      const downloadUrl = await getDownloadURL(storageRef);
+      const uploadTask = uploadBytesResumable(storageRef, fileToUpload);
+      
+      await new Promise<void>((resolve, reject) => {
+        uploadTask.on(
+          'state_changed',
+          (snapshot) => {
+            const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+            setUploadProgress(progress);
+          },
+          (error) => {
+            reject(error);
+          },
+          () => {
+            resolve();
+          }
+        );
+      });
+      
+      const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
       
       if (isVideo) {
         onSendMessage(otherParticipant.id, { videoUrl: downloadUrl });
@@ -156,6 +175,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
       alert('Error al subir archivo: ' + err.message);
     } finally {
       setIsUploading(false);
+      setUploadProgress(null);
     }
   };
   
@@ -279,25 +299,38 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
                           <img src={mediaPreview.url} alt="preview" className="w-20 h-20 object-cover rounded-lg" />
                       )}
                       <div className="flex-grow">
-                          <p className="text-sm text-black">
-                              {isUploading ? 'Subiendo archivo...' : (mediaPreview.type === 'video' ? 'Video seleccionado listo para enviar' : 'Imagen seleccionada lista para enviar')}
+                          <p className="text-sm font-semibold text-black">
+                              {isUploading 
+                                ? (uploadProgress === 100 ? '✅ ¡Listo! Completado' : `Subiendo: ${uploadProgress ?? 0}%`)
+                                : (mediaPreview.type === 'video' ? 'Video seleccionado listo para enviar' : 'Imagen seleccionada lista para enviar')}
                           </p>
-                          <div className="flex space-x-2 mt-2">
-                            <button 
-                              onClick={handleSendMedia} 
-                              disabled={isUploading}
-                              className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700 transition text-sm disabled:opacity-50"
-                            >
-                              {isUploading ? 'Subiendo...' : (mediaPreview.type === 'video' ? 'Enviar Video' : 'Enviar Imagen')}
-                            </button>
-                            <button 
-                              onClick={() => { setSelectedFile(null); setMediaPreview(null); }} 
-                              disabled={isUploading}
-                              className="bg-slate-200 text-black font-bold py-2 px-4 rounded-lg hover:bg-slate-300 transition text-sm disabled:opacity-50"
-                            >
-                              {t('cancel')}
-                            </button>
-                          </div>
+                          {isUploading && (
+                              <div className="w-full bg-slate-100 rounded-full h-2.5 mt-2 overflow-hidden border border-slate-200">
+                                  <div 
+                                      className="h-2.5 rounded-full transition-all duration-300" 
+                                      style={{ 
+                                          width: `${uploadProgress ?? 0}%`, 
+                                          backgroundColor: `hsl(${((uploadProgress ?? 0) * 1.2).toFixed(0)}, 85%, 45%)` 
+                                      }}
+                                  />
+                              </div>
+                          )}
+                          {!isUploading && (
+                            <div className="flex space-x-2 mt-2">
+                              <button 
+                                onClick={handleSendMedia} 
+                                className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700 transition text-sm"
+                              >
+                                {mediaPreview.type === 'video' ? 'Enviar Video' : 'Enviar Imagen'}
+                              </button>
+                              <button 
+                                onClick={() => { setSelectedFile(null); setMediaPreview(null); }} 
+                                className="bg-slate-200 text-black font-bold py-2 px-4 rounded-lg hover:bg-slate-300 transition text-sm"
+                              >
+                                {t('cancel')}
+                              </button>
+                            </div>
+                          )}
                       </div>
                   </div>
               ) : (

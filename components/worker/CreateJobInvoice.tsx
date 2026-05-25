@@ -85,13 +85,13 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
                         className="flex-grow p-2 border border-gray-300 rounded-md shadow-sm sm:text-sm bg-white text-black"
                     />
                     <div className="flex-shrink-0 relative">
-                        <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500">{currency}</span>
+                        <span className="absolute inset-y-0 left-0 pl-2 flex items-center text-[11px] font-semibold text-slate-400 pointer-events-none">{currency}</span>
                         <input
                             type="number"
                             placeholder={t('amount')}
                             value={item.amount || ''}
                             onChange={(e) => handleItemChange(index, 'amount', e.target.value)}
-                            className="w-32 p-2 pl-10 border border-gray-300 rounded-md shadow-sm sm:text-sm bg-white text-black"
+                            className="w-32 p-2 pl-12 border border-gray-300 rounded-md shadow-sm sm:text-sm bg-white text-black"
                             min="0"
                             step="0.01"
                         />

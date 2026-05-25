@@ -1,10 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { Worker, ServiceCategory, DayOfWeek } from '../../types';
+import { Worker, ServiceCategory, DayOfWeek, JobRequest } from '../../types';
 import { SUPER_CATEGORIES, SERVICE_CATEGORIES, formatCurrency, JOB_TYPE_OPTIONS } from '../../constants';
 import StarRating from '../common/StarRating';
 
 interface UserDashboardProps {
     workers: Worker[];
+    jobRequests: JobRequest[];
+    currentUserCountry?: string;
     selectedCategory: ServiceCategory | null;
     onSelectCategory: (category: ServiceCategory | null) => void;
     onSelectWorker: (worker: Worker) => void;
@@ -37,7 +39,12 @@ const initialFilters: Filters = {
   specialties: [],
 };
 
-const WorkerCard: React.FC<{ worker: Worker; onSelectWorker: (worker: Worker) => void; t: (key: string, replacements?: Record<string, string | number>) => string; }> = ({ worker, onSelectWorker, t }) => (
+const WorkerCard: React.FC<{ 
+  worker: Worker; 
+  jobsCompletedCount: number;
+  onSelectWorker: (worker: Worker) => void; 
+  t: (key: string, replacements?: Record<string, string | number>) => string; 
+}> = ({ worker, jobsCompletedCount, onSelectWorker, t }) => (
     <div 
         onClick={() => onSelectWorker(worker)}
         className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden hover:shadow-md transition-all duration-300 cursor-pointer group hover:border-purple-200"
@@ -49,7 +56,10 @@ const WorkerCard: React.FC<{ worker: Worker; onSelectWorker: (worker: Worker) =>
                 </div>
                 <div className="ml-3 sm:ml-4 flex-grow min-w-0">
                     <h3 className="text-base sm:text-lg font-bold text-black group-hover:text-purple-600 transition-colors truncate">{worker.name}</h3>
-                    <p className="text-xs sm:text-sm text-black truncate">{worker.location}</p>
+                    <p className="text-xs sm:text-sm text-purple-600 font-semibold truncate flex items-center gap-1">
+                        <span className="text-sm">💼</span>
+                        {t('jobs_completed_label', { count: jobsCompletedCount })}
+                    </p>
                     <div className="flex items-center mt-1">
                         <StarRating rating={worker.rating} />
                         <span className="text-[10px] sm:text-xs text-black ml-1 sm:ml-2">({(worker.reviews || []).length})</span>
@@ -67,6 +77,8 @@ const WorkerCard: React.FC<{ worker: Worker; onSelectWorker: (worker: Worker) =>
 
 const UserDashboard: React.FC<UserDashboardProps> = ({
     workers,
+    jobRequests,
+    currentUserCountry,
     selectedCategory,
     onSelectCategory,
     onSelectWorker,
@@ -114,6 +126,12 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
         return (workers || []).filter(worker => {
             if (worker.verificationStatus !== 'approved') return false; // Only show approved workers
 
+            // Filter workers by matching country
+            if (currentUserCountry) {
+                const workerCountry = worker.country || (worker.avgJobCost.currency === 'BOB' ? 'bolivia' : worker.avgJobCost.currency === 'ARS' ? 'argentina' : 'other');
+                if (workerCountry !== currentUserCountry) return false;
+            }
+
             
             const inSelectedSuperCategory = selectedSuperCategory ? selectedSuperCategory.subCategories.includes(worker.service) : true;
             if (!inSelectedSuperCategory) return false;
@@ -143,7 +161,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
             
             return true;
         });
-    }, [workers, selectedCategory, selectedSuperCategory, filters]);
+    }, [workers, selectedCategory, selectedSuperCategory, filters, currentUserCountry]);
 
     const handleSuperCategorySelect = (name: string) => {
         setSelectedSuperCategoryName(name);
@@ -284,9 +302,18 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {filteredWorkers.length > 0 ? (
-                    filteredWorkers.map(worker => (
-                        <WorkerCard key={worker.id} worker={worker} onSelectWorker={onSelectWorker} t={t} />
-                    ))
+                    filteredWorkers.map(worker => {
+                        const jobsDone = (jobRequests || []).filter(j => j.workerId === worker.id && j.status === 'completed').length;
+                        return (
+                            <WorkerCard 
+                                key={worker.id} 
+                                worker={worker} 
+                                jobsCompletedCount={jobsDone}
+                                onSelectWorker={onSelectWorker} 
+                                t={t} 
+                            />
+                        );
+                    })
                 ) : (
                     <div className="md:col-span-2 text-center py-12 bg-slate-50 border border-slate-200 rounded-xl shadow-sm">
                        <p className="text-black">{t('no professionals found')}</p>

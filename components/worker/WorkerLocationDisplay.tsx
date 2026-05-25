@@ -45,16 +45,13 @@ const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates })
         shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
       });
 
-      // Add a purple circle of ~500m radius representing approximate area
+      // Add a purple circle representing approximate area
       L.circle([offsetLat, offsetLng], {
         color: '#a855f7',
         fillColor: '#c084fc',
         fillOpacity: 0.25,
-        radius: 350,
+        radius: 550,
       }).addTo(map);
-
-      // Add marker
-      L.marker([offsetLat, offsetLng]).addTo(map);
 
       mapRef.current = map;
     };
@@ -99,7 +96,7 @@ const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates })
           <Eye className="w-5 h-5 text-purple-600" />
         </div>
         <p className="text-sm font-bold text-purple-700">Ver zona aproximada</p>
-        <p className="text-xs text-purple-400">Radio ~500m — dirección exacta al aceptar</p>
+        <p className="text-xs text-purple-400">Radio ~600m — dirección exacta al aceptar</p>
       </button>
     );
   }
@@ -110,7 +107,7 @@ const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates })
         <div ref={mapDivRef} style={{ width: '100%', height: '100%', zIndex: 1 }} />
         {/* Privacy banner */}
         <div className="absolute top-2 left-2 right-2 bg-white/90 backdrop-blur-sm rounded-lg px-3 py-1.5 text-center z-[1000] border border-slate-200 shadow-sm">
-          <p className="text-xs font-bold text-gray-700">📍 Zona aproximada — ~500m de radio</p>
+          <p className="text-xs font-bold text-gray-700">📍 Zona aproximada — ~600m de radio</p>
         </div>
       </div>
       <p className="text-xs text-gray-400 text-center">La dirección exacta se revelará una vez que aceptes el trabajo</p>

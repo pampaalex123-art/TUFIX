@@ -1077,6 +1077,11 @@ const AppInner: React.FC = () => {
     updatedWorker.credentialsHistory = history;
 
     setWorkers(prev => prev.map(w => w.id === updatedWorker.id ? updatedWorker : w));
+    try {
+      await setDoc(doc(db, 'workers', updatedWorker.id), updatedWorker);
+    } catch (err: any) {
+      console.error('Failed to save worker profile to Firestore:', err);
+    }
     setCurrentUser(updatedWorker);
     setView({ screen: 'WORKER_DASHBOARD' });
     showToast(t('profile updated successfully'), 'success');
@@ -1097,6 +1102,11 @@ const AppInner: React.FC = () => {
     updatedUser.credentialsHistory = history;
 
     setUsers(prev => prev.map(u => u.id === updatedUser.id ? updatedUser : u));
+    try {
+      await setDoc(doc(db, 'users', updatedUser.id), updatedUser);
+    } catch (err: any) {
+      console.error('Failed to save user profile to Firestore:', err);
+    }
     setCurrentUser(updatedUser);
     setView({ screen: 'USER_DASHBOARD' });
     showToast(t('profile updated successfully'), 'success');
@@ -1700,6 +1710,8 @@ const AppInner: React.FC = () => {
       case 'USER_DASHBOARD':
         return <UserDashboard 
           workers={(allWorkers || []).filter(w => w.verificationStatus === 'approved')}
+          jobRequests={jobRequests}
+          currentUserCountry={currentUser?.country}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
           onSelectWorker={(worker) => setView({ screen: 'WORKER_PROFILE', worker })}

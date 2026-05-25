@@ -108,7 +108,7 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
             maxHeight: '100%',
             width: 'auto',
             height: 'auto',
-            transform: 'scale(1.03)',
+            transform: 'scale(1.07)',
             border: 'none',
             outline: 'none',
           }}
