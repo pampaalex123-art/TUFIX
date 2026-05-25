@@ -20,14 +20,15 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
   const chartHeight = 350;
   const yAxisWidth = 50;
   const xAxisHeight = 40;
-  const graphHeight = chartHeight - xAxisHeight;
+  const topPadding = 45;
+  const graphHeight = chartHeight - xAxisHeight - topPadding;
 
   const numYAxisTicks = 5;
   const yAxisTicks = Array.from({ length: numYAxisTicks + 1 }, (_, i) => {
     const value = (maxValue / numYAxisTicks) * i;
     return {
       value,
-      y: graphHeight - (value / maxValue) * graphHeight,
+      y: topPadding + graphHeight - (value / maxValue) * graphHeight,
     };
   });
 
@@ -64,7 +65,7 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
           const barSpacing = 45;
           const barHeight = (d.value / maxValue) * graphHeight;
           const x = yAxisWidth + i * (barWidth + barSpacing) + barSpacing / 2;
-          const y = graphHeight - barHeight;
+          const y = topPadding + graphHeight - barHeight;
 
           return (
             <g key={d.label}>
@@ -79,7 +80,7 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
               />
               <text
                 x={x + barWidth / 2}
-                y={graphHeight + 18}
+                y={topPadding + graphHeight + 18}
                 textAnchor="middle"
                 className="text-xs font-semibold fill-current text-slate-500"
               >

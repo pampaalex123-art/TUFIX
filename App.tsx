@@ -1941,6 +1941,7 @@ const AppInner: React.FC = () => {
         return <EarningsScreen
           worker={currentUser as Worker}
           jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
+          invoices={invoices}
           onBack={() => setView({ screen: 'WORKER_DASHBOARD' })}
           t={t}
           language={language}
