@@ -223,7 +223,7 @@ const AppInner: React.FC = () => {
     }
 
     const q = query(
-      collection(db, 'calls'),
+      collection(db, 'messages'),
       where('receiverId', '==', currentUser.id),
       where('status', '==', 'ringing')
     );
@@ -235,7 +235,7 @@ const AppInner: React.FC = () => {
           setActiveCall((prev) => {
             if (prev) {
               // We are busy, automatically reject incoming call
-              updateDoc(doc(db, 'calls', change.doc.id), { status: 'rejected' });
+              updateDoc(doc(db, 'messages', change.doc.id), { status: 'rejected' });
               return prev;
             }
             startRingtone();
@@ -256,7 +256,7 @@ const AppInner: React.FC = () => {
       return;
     }
 
-    const callRef = doc(db, 'calls', activeCall.id);
+    const callRef = doc(db, 'messages', activeCall.id);
     const unsubscribe = onSnapshot(callRef, (snapshot) => {
       if (snapshot.exists()) {
         const callData = snapshot.data() as CallSession;
@@ -326,7 +326,7 @@ const AppInner: React.FC = () => {
       createdAt: new Date().toISOString()
     };
     try {
-      await setDoc(doc(db, 'calls', callId), newCall);
+      await setDoc(doc(db, 'messages', callId), newCall);
       setActiveCall(newCall);
       startDialtone();
       sendNotification(receiver.id, 'status_update', `Llamada entrante de ${currentUser.name || 'Usuario'}...`, callId);
@@ -340,7 +340,7 @@ const AppInner: React.FC = () => {
     if (!activeCall) return;
     stopRingtone();
     try {
-      await updateDoc(doc(db, 'calls', activeCall.id), {
+      await updateDoc(doc(db, 'messages', activeCall.id), {
         status: 'connected',
         answeredAt: new Date().toISOString()
       });
@@ -353,7 +353,7 @@ const AppInner: React.FC = () => {
     if (!activeCall) return;
     stopRingtone();
     try {
-      await updateDoc(doc(db, 'calls', activeCall.id), {
+      await updateDoc(doc(db, 'messages', activeCall.id), {
         status: 'rejected',
         endedAt: new Date().toISOString()
       });
@@ -367,7 +367,7 @@ const AppInner: React.FC = () => {
     if (!activeCall) return;
     stopDialtone();
     try {
-      await updateDoc(doc(db, 'calls', activeCall.id), {
+      await updateDoc(doc(db, 'messages', activeCall.id), {
         status: 'cancelled',
         endedAt: new Date().toISOString()
       });
@@ -382,7 +382,7 @@ const AppInner: React.FC = () => {
     stopRingtone();
     stopDialtone();
     try {
-      await updateDoc(doc(db, 'calls', activeCall.id), {
+      await updateDoc(doc(db, 'messages', activeCall.id), {
         status: 'ended',
         endedAt: new Date().toISOString()
       });
@@ -586,7 +586,7 @@ const AppInner: React.FC = () => {
     : 0;
 
   const unreadMessagesCount = currentUser
-    ? (messages || []).filter(m => m.receiverId === currentUser.id && !m.isRead).length
+    ? (messages || []).filter(m => m.receiverId === currentUser.id && !m.isRead && !m.id.startsWith('call-')).length
     : 0;
 
   const prevUnreadCountRef = useRef(unreadNotificationsCount);
@@ -2263,6 +2263,7 @@ const AppInner: React.FC = () => {
         
         // Filter messages for this conversation, including legacy admin ID
         const conversationMessages = (messages || []).filter(m => {
+            if (m.id.startsWith('call-') || (m as any).status) return false;
             const isMe = m.senderId === currentUser!.id || (userType === 'admin' && (m.senderId === currentAdminId || m.senderId === 'admin-1'));
             const isOther = m.receiverId === otherParticipant.id || (otherParticipant.id === currentAdminId && (m.receiverId === currentAdminId || m.receiverId === 'admin-1')) || (otherParticipant.id === 'admin-1' && (m.receiverId === currentAdminId || m.receiverId === 'admin-1'));
             
@@ -2297,15 +2298,15 @@ const AppInner: React.FC = () => {
         />
       }
       case 'CONVERSATIONS':
-         const userConversations = Array.from(new Set((messages || []).filter(m => m.senderId === currentUser!.id || m.receiverId === currentUser!.id).map(m => `conv_${[m.senderId, m.receiverId].sort().join('_')}`)));
-         const allUsersAndWorkersForConvo = [...users, ...workers, {id: currentAdminId, name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}, {id: 'admin-1', name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}];
-         const conversations: Conversation[] = userConversations.map(convId => {
-            const participantIds = convId.replace('conv_', '').split('_');
-            const participantA = allUsersAndWorkersForConvo.find(p => p.id === participantIds[0])! as User | Worker;
-            const participantB = allUsersAndWorkersForConvo.find(p => p.id === participantIds[1])! as User | Worker;
-            const lastMessage = (messages || []).filter(m => (m.senderId === participantA.id && m.receiverId === participantB.id) || (m.senderId === participantB.id && m.receiverId === participantA.id)).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
-            return { id: convId, participantA, participantB, lastMessage };
-         }).filter(c => c.participantA && c.participantB && c.lastMessage);
+          const userConversations = Array.from(new Set((messages || []).filter(m => !m.id.startsWith('call-') && (m.senderId === currentUser!.id || m.receiverId === currentUser!.id)).map(m => `conv_${[m.senderId, m.receiverId].sort().join('_')}`)));
+          const allUsersAndWorkersForConvo = [...users, ...workers, {id: currentAdminId, name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}, {id: 'admin-1', name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}];
+          const conversations: Conversation[] = userConversations.map(convId => {
+             const participantIds = convId.replace('conv_', '').split('_');
+             const participantA = allUsersAndWorkersForConvo.find(p => p.id === participantIds[0])! as User | Worker;
+             const participantB = allUsersAndWorkersForConvo.find(p => p.id === participantIds[1])! as User | Worker;
+             const lastMessage = (messages || []).filter(m => !m.id.startsWith('call-') && ((m.senderId === participantA.id && m.receiverId === participantB.id) || (m.senderId === participantB.id && m.receiverId === participantA.id))).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+             return { id: convId, participantA, participantB, lastMessage };
+          }).filter(c => c.participantA && c.participantB && c.lastMessage);
 
         return <ConversationsScreen
             currentUser={currentUser!}

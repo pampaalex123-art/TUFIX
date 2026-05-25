@@ -6,6 +6,8 @@ import PaymentModal from './PaymentModal';
 import BoliviaPaymentModal from './BoliviaPaymentModal';
 import ReceiptModal from './ReceiptModal';
 import InvoiceCard from './InvoiceCard';
+import { storage } from '../../firebase';
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
 
 interface MessagingScreenProps {
   currentUser: User | Worker;
@@ -132,26 +134,36 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
       const isVideo = selectedFile.type.startsWith('video/');
       
       if (isVideo) {
-        if (selectedFile.size > 750 * 1024) {
-          alert('El video es demasiado grande. Por favor, selecciona un video de menos de 750 KB.');
+        if (selectedFile.size > 10 * 1024 * 1024) {
+          alert('El video es demasiado grande. Por favor, selecciona un video de menos de 10 MB.');
           setIsUploading(false);
           setUploadProgress(null);
           return;
         }
         
-        // Simulate progress for smooth UI experience
-        let progress = 0;
-        const interval = setInterval(() => {
-          progress += 10;
-          if (progress >= 90) clearInterval(interval);
-          setUploadProgress(progress);
-        }, 100);
-
-        const base64Video = await readVideoAsBase64(selectedFile);
-        clearInterval(interval);
-        setUploadProgress(100);
+        // Upload to Firebase Storage
+        const fileExtension = selectedFile.name.split('.').pop() || 'mp4';
+        const storageRef = ref(storage, `chat_videos/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`);
+        const uploadTask = uploadBytesResumable(storageRef, selectedFile);
         
-        onSendMessage(otherParticipant.id, { videoUrl: base64Video });
+        await new Promise<void>((resolve, reject) => {
+          uploadTask.on(
+            'state_changed',
+            (snapshot) => {
+              const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              setUploadProgress(progress);
+            },
+            (error) => {
+              reject(error);
+            },
+            () => {
+              resolve();
+            }
+          );
+        });
+
+        const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
+        onSendMessage(otherParticipant.id, { videoUrl: downloadUrl });
       } else {
         // Simulate progress for smooth UI experience
         let progress = 0;
