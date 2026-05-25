@@ -186,6 +186,25 @@
         "termsContent": { "type": "string" }
       },
       "required": ["id", "termsContent"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "Represents a VoIP call session between users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "callerId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "callerAvatarUrl": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "receiverAvatarUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["ringing", "connected", "rejected", "cancelled", "ended"] },
+        "createdAt": { "type": "string" },
+        "answeredAt": { "type": "string" },
+        "endedAt": { "type": "string" }
+      },
+      "required": ["id", "callerId", "callerName", "callerAvatarUrl", "receiverId", "receiverName", "receiverAvatarUrl", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -224,6 +243,10 @@
     "/systemConfig/{configId}": {
       "schema": { "$ref": "#/entities/SystemConfig" },
       "description": "Stores system configuration."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Stores VoIP calling sessions."
     }
   }
 }

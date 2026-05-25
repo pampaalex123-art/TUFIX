@@ -317,11 +317,11 @@ const AppInner: React.FC = () => {
     const newCall: CallSession = {
       id: callId,
       callerId: currentUser.id,
-      callerName: currentUser.name,
-      callerAvatarUrl: currentUser.avatarUrl,
+      callerName: currentUser.name || currentUser.email || 'Usuario',
+      callerAvatarUrl: currentUser.avatarUrl || 'https://picsum.photos/seed/avatar/200',
       receiverId: receiver.id,
-      receiverName: receiver.name,
-      receiverAvatarUrl: receiver.avatarUrl,
+      receiverName: receiver.name || (receiver as any).email || 'Usuario',
+      receiverAvatarUrl: receiver.avatarUrl || 'https://picsum.photos/seed/avatar/200',
       status: 'ringing',
       createdAt: new Date().toISOString()
     };
@@ -329,10 +329,10 @@ const AppInner: React.FC = () => {
       await setDoc(doc(db, 'calls', callId), newCall);
       setActiveCall(newCall);
       startDialtone();
-      sendNotification(receiver.id, 'status_update', `Llamada entrante de ${currentUser.name}...`, callId);
-    } catch (err) {
+      sendNotification(receiver.id, 'status_update', `Llamada entrante de ${currentUser.name || 'Usuario'}...`, callId);
+    } catch (err: any) {
       console.error("Failed to start call:", err);
-      showToast("Error al iniciar llamada", "error");
+      showToast("Error al iniciar llamada: " + (err?.message || err), "error");
     }
   };
 
