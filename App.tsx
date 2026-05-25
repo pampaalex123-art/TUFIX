@@ -214,6 +214,8 @@ const AppInner: React.FC = () => {
   // VoIP call state
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
   const [callDuration, setCallDuration] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isSpeaker, setIsSpeaker] = useState(false);
 
   // WebRTC calling refs and configuration
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -229,9 +231,24 @@ const AppInner: React.FC = () => {
     ]
   };
 
+  const checkVoiceFeatures = () => {
+    if (typeof window === 'undefined') return;
+    
+    // Check if secure context (getUserMedia requires secure context on mobile browsers)
+    if (!window.isSecureContext && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+      throw new Error("El micrófono no se puede activar en conexiones HTTP no seguras en móviles. Por favor accede por HTTPS o localhost.");
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("Las funciones de voz no son compatibles con este navegador o dispositivo. Habilita los permisos del micrófono.");
+    }
+  };
+
   const cleanUpCall = () => {
     stopRingtone();
     stopDialtone();
+    setIsMuted(false);
+    setIsSpeaker(false);
     
     if (localStreamRef.current) {
       try {
@@ -251,16 +268,16 @@ const AppInner: React.FC = () => {
       peerConnectionRef.current = null;
     }
     
-    if (remoteAudioRef.current) {
+    const audio = document.getElementById('remoteAudio');
+    if (audio) {
       try {
-        remoteAudioRef.current.srcObject = null;
-        remoteAudioRef.current.remove();
+        (audio as HTMLAudioElement).srcObject = null;
+        audio.remove();
       } catch (e) {
         console.error("Error removing remote audio element:", e);
       }
-      remoteAudioRef.current = null;
     }
-    
+    remoteAudioRef.current = null;
     addedCandidatesRef.current.clear();
   };
 
@@ -282,18 +299,21 @@ const AppInner: React.FC = () => {
   };
 
   const initPeerConnection = async (callId: string, isCaller: boolean) => {
-    // 1. Get mic access
+    // 1. Validate voice capabilities
+    checkVoiceFeatures();
+
+    // 2. Get mic access
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
     localStreamRef.current = stream;
 
-    // 2. Create peer connection
+    // 3. Create peer connection
     const pc = new RTCPeerConnection(peerConnectionConfig);
     peerConnectionRef.current = pc;
 
-    // 3. Add tracks
+    // 4. Add tracks
     stream.getTracks().forEach(track => pc.addTrack(track, stream));
 
-    // 4. Handle ICE candidates
+    // 5. Handle ICE candidates
     pc.onicecandidate = (event) => {
       if (event.candidate) {
         const candidateStr = JSON.stringify(event.candidate.toJSON());
@@ -304,24 +324,99 @@ const AppInner: React.FC = () => {
       }
     };
 
-    // 5. Handle remote stream
+    // 6. Handle remote stream with mobile-optimized autoplay handling
     pc.ontrack = (event) => {
-      const remoteStream = event.streams[0];
-      if (remoteStream) {
-        if (!remoteAudioRef.current) {
-          const audio = document.createElement('audio');
-          audio.id = 'remoteAudio';
-          audio.autoplay = true;
-          audio.style.display = 'none';
-          document.body.appendChild(audio);
-          remoteAudioRef.current = audio;
-        }
-        remoteAudioRef.current.srcObject = remoteStream;
-        remoteAudioRef.current.play().catch(e => console.error("Error playing remote audio:", e));
+      console.log("WebRTC Remote track received:", event.streams);
+      const remoteStream = event.streams[0] || new MediaStream([event.track]);
+      
+      let audio = document.getElementById('remoteAudio') as HTMLAudioElement;
+      if (!audio) {
+        audio = document.createElement('audio');
+        audio.id = 'remoteAudio';
+        audio.autoplay = true;
+        // Styled to be visually hidden but present in DOM to bypass mobile autoplay rules
+        audio.style.position = 'absolute';
+        audio.style.width = '1px';
+        audio.style.height = '1px';
+        audio.style.opacity = '0.01';
+        audio.style.pointerEvents = 'none';
+        document.body.appendChild(audio);
+      }
+      
+      remoteAudioRef.current = audio;
+      audio.srcObject = remoteStream;
+      
+      // Force play and handle mobile browser autoplay rules
+      const playPromise = audio.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(e => {
+          console.warn("Auto-play blocked or failed for remote audio:", e);
+          showToast("Toca la pantalla para activar el audio de la llamada", "info");
+          
+          const enableAudio = () => {
+             audio.play().then(() => {
+               document.removeEventListener('click', enableAudio);
+               document.removeEventListener('touchstart', enableAudio);
+             }).catch(console.error);
+          };
+          document.addEventListener('click', enableAudio);
+          document.addEventListener('touchstart', enableAudio);
+        });
       }
     };
 
     return pc;
+  };
+
+  const handleToggleMute = () => {
+    if (localStreamRef.current) {
+      const audioTracks = localStreamRef.current.getAudioTracks();
+      if (audioTracks.length > 0) {
+        const nextMuted = !isMuted;
+        audioTracks.forEach(track => {
+          track.enabled = !nextMuted;
+        });
+        setIsMuted(nextMuted);
+        showToast(nextMuted ? "Micrófono silenciado" : "Micrófono activado", "info");
+      }
+    }
+  };
+
+  const handleToggleSpeaker = async () => {
+    const audioEl = remoteAudioRef.current || document.getElementById('remoteAudio') as HTMLAudioElement;
+    if (!audioEl) {
+      showToast("Audio de llamada no disponible todavía", "info");
+      return;
+    }
+    
+    const nextSpeaker = !isSpeaker;
+    setIsSpeaker(nextSpeaker);
+
+    if ('setSinkId' in audioEl) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const audioOutputs = devices.filter(device => device.kind === 'audiooutput');
+        
+        const speakerDevice = audioOutputs.find(device => 
+          device.label.toLowerCase().includes('speaker') || 
+          device.label.toLowerCase().includes('altavoz') || 
+          device.label.toLowerCase().includes('external')
+        ) || audioOutputs[0];
+
+        if (speakerDevice && nextSpeaker) {
+          await (audioEl as any).setSinkId(speakerDevice.deviceId);
+          showToast("Audio redirigido al altavoz", "info");
+        } else {
+          await (audioEl as any).setSinkId('');
+          showToast("Audio en auricular/predeterminado", "info");
+        }
+      } catch (e) {
+        console.error("Error setting audio output device:", e);
+        showToast(nextSpeaker ? "Altavoz activado (simulado)" : "Altavoz desactivado (simulado)", "info");
+      }
+    } else {
+      showToast(nextSpeaker ? "Altavoz activado" : "Altavoz desactivado", "info");
+    }
   };
 
   // Listen for incoming calls targeting current user
@@ -2188,22 +2283,32 @@ const AppInner: React.FC = () => {
           {/* Audio feature placeholders */}
           {activeCall.status === 'connected' && (
             <div className="flex items-center justify-center space-x-12 w-full">
-              <button className="flex flex-col items-center space-y-2 opacity-60 hover:opacity-100 transition-opacity">
-                <div className="p-3 bg-white/10 rounded-full hover:bg-white/20 transition-all">
+              <button 
+                onClick={handleToggleMute}
+                className="flex flex-col items-center space-y-2 hover:scale-105 active:scale-95 transition-all duration-200"
+              >
+                <div className={`p-4 rounded-full shadow-md transition-all duration-200 ${isMuted ? 'bg-rose-600 text-white animate-pulse' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}>
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                    {isMuted ? (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75L19.5 12m0 0l2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6L4.5 9h-1.5v6h1.5l4.5 3.75V5.25z" />
+                    ) : (
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                    )}
                   </svg>
                 </div>
-                <span className="text-xs font-medium text-slate-300">Silenciar</span>
+                <span className="text-xs font-semibold text-slate-300">{isMuted ? 'Silenciado' : 'Silenciar'}</span>
               </button>
               
-              <button className="flex flex-col items-center space-y-2 opacity-60 hover:opacity-100 transition-opacity">
-                <div className="p-3 bg-white/10 rounded-full hover:bg-white/20 transition-all">
+              <button 
+                onClick={handleToggleSpeaker}
+                className="flex flex-col items-center space-y-2 hover:scale-105 active:scale-95 transition-all duration-200"
+              >
+                <div className={`p-4 rounded-full shadow-md transition-all duration-200 ${isSpeaker ? 'bg-purple-600 text-white' : 'bg-white/10 text-slate-300 hover:bg-white/20'}`}>
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
                   </svg>
                 </div>
-                <span className="text-xs font-medium text-slate-300">Altavoz</span>
+                <span className="text-xs font-semibold text-slate-300">{isSpeaker ? 'Altavoz: ON' : 'Altavoz'}</span>
               </button>
             </div>
           )}

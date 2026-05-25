@@ -119,6 +119,46 @@ const uploadToTmpFiles = (file: File, onProgress: (progress: number) => void): P
   });
 };
 
+const uploadToPixeldrain = (file: File, onProgress: (progress: number) => void): Promise<string> => {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', 'https://pixeldrain.com/api/file', true);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        const progress = Math.round((event.loaded / event.total) * 100);
+        onProgress(progress);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status === 200 || xhr.status === 201) {
+        try {
+          const response = JSON.parse(xhr.responseText);
+          if (response.success && response.id) {
+            resolve(`https://pixeldrain.com/api/file/${response.id}`);
+          } else {
+            reject(new Error('Unexpected response format from pixeldrain.com'));
+          }
+        } catch (e) {
+          reject(new Error('Failed to parse response from pixeldrain.com'));
+        }
+      } else {
+        reject(new Error(`Upload failed with status ${xhr.status}`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error during upload to pixeldrain.com'));
+    };
+
+    xhr.send(formData);
+  });
+};
+
 const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherParticipant, messages, invoices, jobRequests = [], onSendMessage, onPayInvoice, onUpdateJobLocation, onMarkAsRead, onViewProfile, onStartCall, onBack, isReadOnly = false, t }) => {
   const [newMessage, setNewMessage] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -196,7 +236,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
               console.log("Firebase storage upload timed out at 0%. Cancelling and falling back.");
               uploadTask.cancel();
             }
-          }, 3500);
+          }, 2500);
 
           await new Promise<void>((resolve, reject) => {
             uploadTask.on(
@@ -221,11 +261,19 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
           });
           downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
         } catch (err: any) {
-          console.warn("Firebase Storage upload failed or was canceled. Trying tmpfiles.org fallback:", err);
+          console.warn("Firebase Storage upload failed or was canceled. Trying pixeldrain.com fallback...", err);
           setUploadProgress(0);
-          downloadUrl = await uploadToTmpFiles(selectedFile, (progress) => {
-            setUploadProgress(progress);
-          });
+          try {
+            downloadUrl = await uploadToPixeldrain(selectedFile, (progress) => {
+              setUploadProgress(progress);
+            });
+          } catch (pxErr) {
+            console.warn("Pixeldrain upload failed. Trying tmpfiles.org fallback...", pxErr);
+            setUploadProgress(0);
+            downloadUrl = await uploadToTmpFiles(selectedFile, (progress) => {
+              setUploadProgress(progress);
+            });
+          }
         }
         
         onSendMessage(otherParticipant.id, { videoUrl: downloadUrl });
