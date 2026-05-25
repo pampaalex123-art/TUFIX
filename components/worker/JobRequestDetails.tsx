@@ -31,7 +31,10 @@ const JobRequestDetails: React.FC<JobRequestDetailsProps> = ({ job, invoice, cli
                 if (!hasInvoice) {
                     return <button onClick={() => onCreateInvoice(job)} className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700">{t('create_invoice')}</button>;
                 }
-                return <button onClick={() => onUpdateStatus(job.id, 'in_progress')} className="bg-green-600 text-white font-bold py-2 px-4 rounded-lg">{t('start_job')}</button>;
+                if (invoice.status === 'held') {
+                    return <button onClick={() => onUpdateStatus(job.id, 'in_progress')} className="bg-green-600 text-white font-bold py-2 px-4 rounded-lg">{t('start_job')}</button>;
+                }
+                return <p className="text-sm font-semibold text-slate-500 italic">Esperando que el cliente realice el pago...</p>;
             case 'in_progress':
                 return <button onClick={() => onUpdateStatus(job.id, 'worker_completed')} className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg">{t('finish_request_confirmation')}</button>;
             case 'completed':

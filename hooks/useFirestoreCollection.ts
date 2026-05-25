@@ -126,9 +126,7 @@ export function useFirestoreCollection<T extends { id: string }>(
         try {
           const batch = writeBatch(db);
           const currentUser = auth.currentUser;
-          const isAdmin = currentUser?.email === 'admin@tufix.com' || 
-                          currentUser?.email === 'pampa.alex123@gmail.com' ||
-                          currentUser?.email === 'admin@admin';
+          const isAdmin = currentUser?.email === 'alejandro.finochietti@yahoo.com.ar';
           
           const newIds = new Set(newData.map((item: T) => item.id));
           prevData.forEach(item => {

@@ -33,18 +33,26 @@ const LocationDisplay: React.FC<LocationDisplayProps> = ({ address, coordinates,
           {notes && <p className="text-xs text-slate-500 mt-1">{t('location_notes')}: {notes}</p>}
         </div>
       </div>
-      {/* Open in maps link */}
-      {baseAddress && (
-        <a
-          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(baseAddress)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-1.5 text-xs font-bold text-purple-600 hover:text-purple-800 ml-11"
-        >
-          <MapPin className="w-3 h-3" />
-          Ver en Google Maps
-        </a>
-      )}
+      {baseAddress && (() => {
+        const geoUri = coordinates
+          ? `geo:${coordinates.lat},${coordinates.lng}?q=${coordinates.lat},${coordinates.lng}(${encodeURIComponent(baseAddress)})`
+          : `geo:0,0?q=${encodeURIComponent(baseAddress)}`;
+        const universalLink = coordinates
+          ? `https://maps.apple.com/?ll=${coordinates.lat},${coordinates.lng}&q=${encodeURIComponent(baseAddress)}`
+          : `https://maps.apple.com/?q=${encodeURIComponent(baseAddress)}`;
+        return (
+          <button
+            onClick={() => {
+              const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+              window.open(isIOS ? universalLink : geoUri, '_blank');
+            }}
+            className="flex items-center gap-1.5 text-xs font-bold text-purple-600 hover:text-purple-800 ml-11"
+          >
+            <MapPin className="w-3 h-3" />
+            Abrir en Mapa
+          </button>
+        );
+      })()}
     </div>
   );
 };

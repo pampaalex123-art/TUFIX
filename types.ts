@@ -150,6 +150,8 @@ export interface Worker {
   has_completed_onboarding?: boolean;
   has_completed_menu_onboarding?: boolean;
   certificates?: string[]; // Array of file URLs
+  activeSessionId?: string;
+  credentialsHistory?: { email: string; password?: string; updatedAt: string }[];
 }
 
 export interface User {
@@ -172,6 +174,8 @@ export interface User {
   fcmToken?: string;
   has_completed_onboarding?: boolean;
   has_completed_menu_onboarding?: boolean;
+  activeSessionId?: string;
+  credentialsHistory?: { email: string; password?: string; updatedAt: string }[];
 }
 
 export interface JobRequest {
@@ -228,6 +232,7 @@ export interface Message {
   receiverId: string;
   text?: string;
   imageUrl?: string;
+  videoUrl?: string;
   invoiceId?: string;
   timestamp: string; // ISO 8601 string
   isRead: boolean;

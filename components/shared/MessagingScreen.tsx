@@ -6,6 +6,8 @@ import PaymentModal from './PaymentModal';
 import BoliviaPaymentModal from './BoliviaPaymentModal';
 import ReceiptModal from './ReceiptModal';
 import InvoiceCard from './InvoiceCard';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { storage } from '../../firebase';
 
 interface MessagingScreenProps {
   currentUser: User | Worker;
@@ -13,7 +15,7 @@ interface MessagingScreenProps {
   messages: Message[];
   invoices: Invoice[];
   jobRequests?: JobRequest[];
-  onSendMessage: (receiverId: string, content: { text?: string; imageUrl?: string; }) => void;
+  onSendMessage: (receiverId: string, content: { text?: string; imageUrl?: string; videoUrl?: string; }) => void;
   onPayInvoice: (invoiceId: string) => void;
   onUpdateJobLocation?: (jobId: string, location: string, coordinates: Coordinates) => Promise<void>;
   onMarkAsRead: (otherParticipantId: string) => void;
@@ -23,9 +25,56 @@ interface MessagingScreenProps {
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }
 
+const compressImage = (file: File): Promise<Blob> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+        const MAX_DIM = 800;
+        if (width > height) {
+          if (width > MAX_DIM) {
+            height = Math.round((height * MAX_DIM) / width);
+            width = MAX_DIM;
+          }
+        } else {
+          if (height > MAX_DIM) {
+            width = Math.round((width * MAX_DIM) / height);
+            height = MAX_DIM;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob((blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            resolve(file);
+          }
+        }, 'image/jpeg', 0.7);
+      };
+      img.onerror = () => reject(new Error('Failed to load image for compression'));
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+};
+
 const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherParticipant, messages, invoices, jobRequests = [], onSendMessage, onPayInvoice, onUpdateJobLocation, onMarkAsRead, onViewProfile, onBack, isReadOnly = false, t }) => {
   const [newMessage, setNewMessage] = useState('');
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [mediaPreview, setMediaPreview] = useState<{ url: string; type: 'image' | 'video' } | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
   const [isPaymentModalOpen, setPaymentModalOpen] = useState(false);
   const [isReceiptModalOpen, setReceiptModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
@@ -57,21 +106,56 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
     }
   };
 
-  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+      setSelectedFile(file);
+      const url = URL.createObjectURL(file);
+      setMediaPreview({
+        url,
+        type: file.type.startsWith('video/') ? 'video' : 'image',
+      });
     }
   };
 
-  const handleSendImage = () => {
-    if (imagePreview) {
-      onSendMessage(otherParticipant.id, { imageUrl: imagePreview });
-      setImagePreview(null);
+  const handleSendMedia = async () => {
+    if (!selectedFile) return;
+    setIsUploading(true);
+    try {
+      let fileToUpload: Blob | File = selectedFile;
+      const isVideo = selectedFile.type.startsWith('video/');
+      
+      if (!isVideo) {
+        try {
+          fileToUpload = await compressImage(selectedFile);
+        } catch (compErr) {
+          console.warn('Image compression failed, using original file:', compErr);
+        }
+      }
+      
+      const folder = isVideo ? 'chat_videos' : 'chat_images';
+      const fileExtension = selectedFile.name.split('.').pop() || (isVideo ? 'mp4' : 'jpg');
+      const storageRef = ref(storage, `${folder}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`);
+      
+      await uploadBytes(storageRef, fileToUpload);
+      const downloadUrl = await getDownloadURL(storageRef);
+      
+      if (isVideo) {
+        onSendMessage(otherParticipant.id, { videoUrl: downloadUrl });
+      } else {
+        onSendMessage(otherParticipant.id, { imageUrl: downloadUrl });
+      }
+      
+      if (mediaPreview?.url) {
+        URL.revokeObjectURL(mediaPreview.url);
+      }
+      setSelectedFile(null);
+      setMediaPreview(null);
+    } catch (err: any) {
+      console.error('Failed to upload media:', err);
+      alert('Error al subir archivo: ' + err.message);
+    } finally {
+      setIsUploading(false);
     }
   };
   
@@ -96,6 +180,9 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
   const renderMessageContent = (message: Message) => {
     if (message.imageUrl) {
         return <img src={message.imageUrl} alt="User upload" className="mt-2 rounded-lg max-w-xs" />;
+    }
+    if (message.videoUrl) {
+        return <video src={message.videoUrl} controls className="mt-2 rounded-lg max-w-xs w-full max-h-60" />;
     }
     if (message.invoiceId) {
         const invoice = (invoices ?? []).find(inv => inv.id === message.invoiceId);
@@ -184,20 +271,38 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
           {/* Input Form */}
           {!isReadOnly && (
             <div className="p-4 border-t">
-              {imagePreview ? (
+              {mediaPreview ? (
                   <div className="flex items-center space-x-3 mb-2">
-                      <img src={imagePreview} alt="preview" className="w-20 h-20 object-cover rounded-lg" />
+                      {mediaPreview.type === 'video' ? (
+                          <video src={mediaPreview.url} className="w-20 h-20 object-cover rounded-lg animate-pulse" controls={false} muted />
+                      ) : (
+                          <img src={mediaPreview.url} alt="preview" className="w-20 h-20 object-cover rounded-lg" />
+                      )}
                       <div className="flex-grow">
-                          <p className="text-sm text-black">{t('image selected ready to send')}</p>
+                          <p className="text-sm text-black">
+                              {isUploading ? 'Subiendo archivo...' : (mediaPreview.type === 'video' ? 'Video seleccionado listo para enviar' : 'Imagen seleccionada lista para enviar')}
+                          </p>
                           <div className="flex space-x-2 mt-2">
-                            <button onClick={handleSendImage} className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700 transition text-sm">{t('send image')}</button>
-                            <button onClick={() => setImagePreview(null)} className="bg-slate-200 text-black font-bold py-2 px-4 rounded-lg hover:bg-slate-300 transition text-sm">{t('cancel')}</button>
+                            <button 
+                              onClick={handleSendMedia} 
+                              disabled={isUploading}
+                              className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700 transition text-sm disabled:opacity-50"
+                            >
+                              {isUploading ? 'Subiendo...' : (mediaPreview.type === 'video' ? 'Enviar Video' : 'Enviar Imagen')}
+                            </button>
+                            <button 
+                              onClick={() => { setSelectedFile(null); setMediaPreview(null); }} 
+                              disabled={isUploading}
+                              className="bg-slate-200 text-black font-bold py-2 px-4 rounded-lg hover:bg-slate-300 transition text-sm disabled:opacity-50"
+                            >
+                              {t('cancel')}
+                            </button>
                           </div>
                       </div>
                   </div>
               ) : (
                   <form onSubmit={handleTextSubmit} className="flex items-center space-x-2">
-                    <input type="file" ref={fileInputRef} onChange={handleImageSelect} accept="image/*" className="hidden" />
+                    <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept="image/*,video/*" className="hidden" />
                     <button type="button" onClick={() => fileInputRef.current?.click()} className="p-2 text-black hover:text-purple-600 rounded-full hover:bg-slate-100 transition">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
                     </button>

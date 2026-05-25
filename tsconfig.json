@@ -26,5 +26,21 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "include": [
+    "App.tsx",
+    "index.tsx",
+    "firebase.ts",
+    "types.ts",
+    "components/**/*",
+    "hooks/**/*",
+    "services/**/*",
+    "utils/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "*_latest*.tsx",
+    "Original*.tsx"
+  ]
 }

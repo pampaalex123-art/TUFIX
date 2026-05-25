@@ -5,7 +5,7 @@ interface PasswordRecoveryScreenProps {
   error: string;
   onSendCode: (emailOrPhone: string) => boolean;
   onVerifyCode: (code: string) => boolean;
-  onResetPassword: (password: string) => boolean;
+  onResetPassword: (password: string) => boolean | Promise<boolean>;
   onBackToLogin: () => void;
   t: (key: string) => string;
 }

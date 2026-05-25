@@ -15,7 +15,8 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
     return <div className="flex items-center justify-center h-full text-slate-500">{t('no_earnings_data')}</div>;
   }
 
-  const maxValue = Math.max(0, ...data.map(d => d.value));
+  const maxValueRaw = Math.max(0, ...data.map(d => d.value));
+  const maxValue = maxValueRaw === 0 ? 100 : maxValueRaw;
   const chartHeight = 350;
   const yAxisWidth = 50;
   const xAxisHeight = 40;
@@ -30,11 +31,11 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
     };
   });
 
-  const totalWidth = data.length * 60 + yAxisWidth; // Estimate width
+  const totalWidth = Math.max(500, data.length * 80 + yAxisWidth);
 
   return (
     <div className="w-full h-full overflow-x-auto">
-      <svg width={totalWidth} height={chartHeight} className="min-w-full">
+      <svg viewBox={`0 0 ${totalWidth} ${chartHeight}`} className="w-full h-full min-w-[500px]">
         {/* Y-axis ticks and labels */}
         {yAxisTicks.map(tick => (
           <g key={tick.value}>
@@ -50,7 +51,7 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
               x={yAxisWidth - 8}
               y={tick.y + 4}
               textAnchor="end"
-              className="text-xs fill-current text-slate-500"
+              className="text-xs fill-current text-slate-500 font-semibold"
             >
               ${Math.round(tick.value)}
             </text>
@@ -59,9 +60,9 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
 
         {/* Bars and X-axis labels */}
         {data.map((d, i) => {
-          const barWidth = 30;
-          const barSpacing = 30;
-          const barHeight = maxValue > 0 ? (d.value / maxValue) * graphHeight : 0;
+          const barWidth = 35;
+          const barSpacing = 45;
+          const barHeight = (d.value / maxValue) * graphHeight;
           const x = yAxisWidth + i * (barWidth + barSpacing) + barSpacing / 2;
           const y = graphHeight - barHeight;
 
@@ -73,14 +74,14 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
                 y={y}
                 width={barWidth}
                 height={barHeight}
-                className="fill-current text-purple-500"
-                rx="2"
+                className="fill-current text-purple-600 hover:text-purple-700 transition-colors"
+                rx="4"
               />
               <text
                 x={x + barWidth / 2}
-                y={graphHeight + 15}
+                y={graphHeight + 18}
                 textAnchor="middle"
-                className="text-xs fill-current text-slate-500"
+                className="text-xs font-semibold fill-current text-slate-500"
               >
                 {d.label}
               </text>

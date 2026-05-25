@@ -11,6 +11,7 @@ interface LeaveReviewForUserScreenProps {
 }
 
 const LeaveReviewForUserScreen: React.FC<LeaveReviewForUserScreenProps> = ({ job, user, onBack, onSubmit, t }) => {
+  const { showToast } = useToast();
   const [rating, setRating] = useState(0);
   const [hoverRating, setHoverRating] = useState(0);
   const [comment, setComment] = useState('');

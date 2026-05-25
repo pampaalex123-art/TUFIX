@@ -18,6 +18,7 @@ interface AdminDisputeResolutionScreenProps {
 type FundAction = 'release_full' | 'refund_full' | 'refund_partial';
 
 const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> = ({ dispute, job, client, worker, invoice, onBack, onSendMessage, onResolve, t }) => {
+    const { showToast } = useToast();
     const [message, setMessage] = useState('');
     const [isResolveModalOpen, setResolveModalOpen] = useState(false);
     const [fundAction, setFundAction] = useState<FundAction>('release_full');

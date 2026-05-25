@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Coordinates } from '../../types';
 import { MapPin, Eye } from 'lucide-react';
 
@@ -9,17 +9,85 @@ interface WorkerLocationDisplayProps {
   t: (key: string) => string;
 }
 
-// Approximate radius map using OpenStreetMap (free, no API key needed)
+// Approximate radius map using Leaflet
 // Shows a ~500m radius circle so worker knows the area but not the exact address
 const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates }) => {
   const [showMap, setShowMap] = useState(false);
+  const mapDivRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<any>(null);
 
   // Slightly offset the center by a small random amount for privacy
   const offsetLat = coordinates.lat + (Math.random() - 0.5) * 0.002;
   const offsetLng = coordinates.lng + (Math.random() - 0.5) * 0.002;
 
-  // OpenStreetMap embed URL with a marker at the approximate location
-  const osmUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${offsetLng - 0.008},${offsetLat - 0.006},${offsetLng + 0.008},${offsetLat + 0.006}&layer=mapnik`;
+  useEffect(() => {
+    if (!showMap) return;
+
+    const initMap = () => {
+      const L = (window as any).L;
+      if (!L || !mapDivRef.current || mapRef.current) return;
+
+      const map = L.map(mapDivRef.current, {
+        center: [offsetLat, offsetLng],
+        zoom: 14,
+        scrollWheelZoom: false,
+      });
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors',
+      }).addTo(map);
+
+      // Fix default marker icon
+      delete L.Icon.Default.prototype._getIconUrl;
+      L.Icon.Default.mergeOptions({
+        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+      });
+
+      // Add a purple circle of ~500m radius representing approximate area
+      L.circle([offsetLat, offsetLng], {
+        color: '#a855f7',
+        fillColor: '#c084fc',
+        fillOpacity: 0.25,
+        radius: 350,
+      }).addTo(map);
+
+      // Add marker
+      L.marker([offsetLat, offsetLng]).addTo(map);
+
+      mapRef.current = map;
+    };
+
+    if ((window as any).L) {
+      setTimeout(initMap, 50);
+    } else {
+      if (!document.getElementById('leaflet-css')) {
+        const link = document.createElement('link');
+        link.id = 'leaflet-css';
+        link.rel = 'stylesheet';
+        link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        document.head.appendChild(link);
+      }
+      if (!document.getElementById('leaflet-js')) {
+        const script = document.createElement('script');
+        script.id = 'leaflet-js';
+        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+        script.onload = () => setTimeout(initMap, 50);
+        document.head.appendChild(script);
+      } else {
+        const existingScript = document.getElementById('leaflet-js') as HTMLScriptElement;
+        existingScript.addEventListener('load', () => setTimeout(initMap, 50));
+      }
+    }
+
+    return () => {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+      }
+    };
+  }, [showMap]);
 
   if (!showMap) {
     return (
@@ -39,20 +107,9 @@ const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates })
   return (
     <div className="space-y-2">
       <div className="relative rounded-xl overflow-hidden border border-gray-200" style={{ height: '200px' }}>
-        <iframe
-          src={osmUrl}
-          style={{ width: '100%', height: '100%', border: 'none' }}
-          title="Ubicación aproximada del trabajo"
-          loading="lazy"
-        />
-        {/* Overlay circle to indicate approximate area */}
-        <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-          <div className="w-24 h-24 rounded-full border-4 border-purple-500 bg-purple-400/20 flex items-center justify-center">
-            <MapPin className="w-6 h-6 text-purple-700" />
-          </div>
-        </div>
+        <div ref={mapDivRef} style={{ width: '100%', height: '100%', zIndex: 1 }} />
         {/* Privacy banner */}
-        <div className="absolute top-2 left-2 right-2 bg-white/90 backdrop-blur-sm rounded-lg px-3 py-1.5 text-center">
+        <div className="absolute top-2 left-2 right-2 bg-white/90 backdrop-blur-sm rounded-lg px-3 py-1.5 text-center z-[1000] border border-slate-200 shadow-sm">
           <p className="text-xs font-bold text-gray-700">📍 Zona aproximada — ~500m de radio</p>
         </div>
       </div>

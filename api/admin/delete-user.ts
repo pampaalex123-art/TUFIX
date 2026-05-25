@@ -55,14 +55,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log(`Admin ${decodedToken.email} deleting ${collectionName} user: ${uid}`);
 
     // 1. Delete from Firebase Auth
-  try {
-    await auth.deleteUser(uid);
-  } catch (authError: any) {
-    if (authError.code !== 'auth/user-not-found') {
-      throw authError;
+    try {
+      await auth.deleteUser(uid);
+    } catch (authError: any) {
+      const errStr = String(authError.message || authError || '');
+      const isNotFound = authError.code === 'auth/user-not-found' || 
+                         errStr.includes('user-not-found') || 
+                         errStr.includes('NOT_FOUND') ||
+                         authError.status === 404 ||
+                         authError.code === 5;
+      if (!isNotFound) {
+        throw authError;
+      }
+      console.log(`User ${uid} not in Firebase Auth or not found, skipping auth deletion`);
     }
-  console.log(`User ${uid} not in Firebase Auth, skipping auth deletion`);
-}
 
   // 2. Delete from Firestore
   try {

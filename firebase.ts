@@ -34,6 +34,8 @@ try {
   dbInstance = getFirestore(app);
 }
 export const db = dbInstance;
+import { getStorage } from 'firebase/storage';
+export const storage = getStorage(app);
 
 export const messaging = typeof window !== 'undefined' ? getMessaging(app) : null;
 

@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Backup/scratch files
+*latest*.tsx
+Original*.tsx
+all_used_keys.txt
+login_screen_keys.txt

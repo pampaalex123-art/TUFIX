@@ -13,6 +13,7 @@ interface WorkerVerificationScreenProps {
 }
 
 const WorkerVerificationScreen: React.FC<WorkerVerificationScreenProps> = ({ workerId, phoneNumber, onSubmit, onBack, t }) => {
+    const { showToast } = useToast();
     const [step, setStep] = useState<'id' | 'selfie' | 'phone'>('id');
     const [idPhoto, setIdPhoto] = useState<string | null>(null);
     const [selfie, setSelfie] = useState<string | null>(null);

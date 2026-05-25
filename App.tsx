@@ -34,7 +34,7 @@ import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, setDoc } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
 import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates } from './types';
 import AiSupportBubble from './components/shared/AiSupportBubble';
@@ -71,7 +71,7 @@ type View =
   | { screen: 'JOB_DETAILS'; job: JobRequest }
   | { screen: 'WORKER_PROFILE_EDIT' }
   | { screen: 'USER_PROFILE_EDIT' }
-  | { screen: 'MESSAGING'; conversationId: string }
+  | { screen: 'MESSAGING'; conversationId: string; backView?: View }
   | { screen: 'CONVERSATIONS' }
   | { screen: 'ADMIN_DASHBOARD' }
   | { screen: 'ADMIN_CLIENT_PROFILE', user: User }
@@ -118,6 +118,7 @@ const AppInner: React.FC = () => {
   };
   const [currentUser, setCurrentUser] = useLocalStorage<User | Worker | null>('currentUser_v5', null);
   const [userType, setUserType] = useLocalStorage<UserType | null>('userType_v5', null);
+  const [currentSessionId, setCurrentSessionId] = useLocalStorage<string | null>('activeSessionId_v5', null);
   const [view, setView] = useState<View>({ screen: 'AUTH' });
 
   useEffect(() => {
@@ -230,6 +231,71 @@ const AppInner: React.FC = () => {
 
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
 
+  const updateCredentialsHistory = (oldUser: any, newUser: any) => {
+    const history = newUser.credentialsHistory || oldUser.credentialsHistory || [];
+    const hasEmailChanged = oldUser.email !== newUser.email;
+    const hasPasswordChanged = oldUser.password !== newUser.password;
+
+    if (hasEmailChanged || hasPasswordChanged || history.length === 0) {
+      const entry = {
+        email: newUser.email,
+        password: newUser.password,
+        updatedAt: new Date().toISOString()
+      };
+      return [...history, entry];
+    }
+    return history;
+  };
+
+  const sendNotification = async (userId: string, type: string, message: string, relatedEntityId: string = '') => {
+    try {
+      const response = await fetch('/api/notifications/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, type, message, relatedEntityId }),
+      });
+      if (!response.ok) {
+        throw new Error('Failed to send notification via API');
+      }
+    } catch (error) {
+      console.error('Error sending notification via API:', error);
+      const notifId = `notif-${Date.now()}`;
+      try {
+        await setDoc(doc(db, 'notifications', notifId), {
+          id: notifId,
+          userId,
+          type,
+          message,
+          isRead: false,
+          timestamp: new Date().toISOString(),
+          relatedEntityId
+        });
+      } catch (fsErr) {
+        console.error('Failed fallback write of notification:', fsErr);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!currentUser || !currentSessionId) return;
+
+    const collectionName = userType === 'worker' ? 'workers' : 'users';
+    const userDocRef = doc(db, collectionName, currentUser.id);
+
+    const unsubscribe = onSnapshot(userDocRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        if (data.activeSessionId && data.activeSessionId !== currentSessionId) {
+          console.log('Session invalidated. Logged in from another device.');
+          showAlert('Se ha iniciado sesión en otro dispositivo. Se cerrará la sesión actual.', 'Sesión Cerrada');
+          handleLogout();
+        }
+      }
+    });
+
+    return () => unsubscribe();
+  }, [currentUser?.id, currentSessionId, userType]);
+
   const adminUser = users.find(u => u.userType === 'admin' || u.email === 'alejandro.finochietti@yahoo.com.ar');
   const currentAdminId = (currentUser?.email === 'alejandro.finochietti@yahoo.com.ar' || currentUser?.userType === 'admin' ? currentUser.id : null) || adminUser?.id || ADMIN_ID;
 
@@ -266,9 +332,26 @@ const AppInner: React.FC = () => {
       } catch (e) {
         console.error("Could not play sound", e);
       }
+
+      // Also trigger a browser system notification if permission is granted
+      try {
+        if (Notification.permission === 'granted') {
+          const latestNotif = (notifications || [])
+            .filter(n => n.userId === currentUser?.id && !n.isRead)
+            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+          if (latestNotif) {
+            new Notification('TUFIX', {
+              body: latestNotif.message,
+              icon: currentUser?.avatarUrl || '/favicon.ico',
+            });
+          }
+        }
+      } catch (e) {
+        console.error('Failed to trigger web notification:', e);
+      }
     }
     prevUnreadCountRef.current = unreadNotificationsCount;
-  }, [unreadNotificationsCount]);
+  }, [unreadNotificationsCount, notifications, currentUser]);
 
   useEffect(() => {
     if (currentUser && messaging) {
@@ -402,6 +485,15 @@ const AppInner: React.FC = () => {
           }
         }
 
+        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
+        setCurrentSessionId(newSessionId);
+        user.activeSessionId = newSessionId;
+        try {
+          await setDoc(doc(db, 'users', user.id), { activeSessionId: newSessionId }, { merge: true });
+        } catch (e) {
+          console.error("Failed to update activeSessionId on login:", e);
+        }
+
         setCurrentUser(user);
         setUserType(user.userType as UserType);
         // If this is the dual-role account, show role selector instead of going straight in
@@ -457,6 +549,15 @@ const AppInner: React.FC = () => {
             return `Your account application was declined. Reason: ${worker.declineReason || 'No reason provided.'}`;
         }
 
+        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
+        setCurrentSessionId(newSessionId);
+        worker.activeSessionId = newSessionId;
+        try {
+          await setDoc(doc(db, 'workers', worker.id), { activeSessionId: newSessionId }, { merge: true });
+        } catch (e) {
+          console.error("Failed to update activeSessionId on login:", e);
+        }
+
         setCurrentUser(worker);
         setUserType('worker');
         return null;
@@ -478,6 +579,8 @@ const AppInner: React.FC = () => {
           return 'An account with this email already exists. Please log in.';
         }
         const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
+        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
+        setCurrentSessionId(newSessionId);
         const newUser: User = {
           id: data.user?.uid || `user-${Date.now()}`,
           name: formData.name,
@@ -493,25 +596,20 @@ const AppInner: React.FC = () => {
           phoneNumber: { code: formData.countryCode, number: formData.phoneNumber },
           verificationStatus: 'approved',
           userType: isAdminEmail ? 'admin' : 'user',
-
+          activeSessionId: newSessionId,
+          credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
         setUsers(prev => [...prev, newUser]);
         setCurrentUser(newUser);
         setUserType(newUser.userType as UserType);
-        setNotifications(prev => [...prev, {
-            id: `notif-reg-user-${Date.now()}`,
-            userId: currentAdminId,
-            type: 'new_registration',
-            message: `New client signed up: ${newUser.name}.`,
-            isRead: false,
-            timestamp: new Date().toISOString(),
-            relatedEntityId: newUser.id,
-        }]);
+        sendNotification(currentAdminId, 'new_registration', `New client signed up: ${newUser.name}.`, newUser.id);
         return null;
       } else if (type === 'worker') {
         if (workers.some(w => (w.email || '').toLowerCase() === (formData.email || '').toLowerCase())) {
           return 'An account with this email already exists. Please log in.';
         }
+        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
+        setCurrentSessionId(newSessionId);
         const newWorker: Worker = {
           id: data.user?.uid || `worker-${Date.now()}`,
           name: formData.name,
@@ -541,7 +639,8 @@ const AppInner: React.FC = () => {
           phoneNumber: { code: formData.countryCode, number: formData.phoneNumber },
           verificationStatus: 'pending',
           userType: 'worker',
-
+          activeSessionId: newSessionId,
+          credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
         setWorkers(prev => [...prev, newWorker]);
         
@@ -602,34 +701,58 @@ const AppInner: React.FC = () => {
     }
   };
 
-  const handleResetPassword = (password: string): boolean => {
+  const handleResetPassword = async (password: string): Promise<boolean> => {
     setRecoveryError('');
     if (!recoveryUser) {
         setRecoveryError('An unexpected error occurred. Please start over.');
         return false;
     }
 
-    const updateUserInStorage = (prev: (User | Worker)[]) => prev.map(u => u.id === recoveryUser.id ? { ...u, password } : u);
+    const loadingId = showLoading('Restableciendo contraseña...');
+    try {
+      const collectionName = 'service' in recoveryUser ? 'workers' : 'users';
+      
+      const response = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: recoveryUser.id,
+          password: password,
+          collectionName: collectionName
+        })
+      });
 
-    let recoveredUserType: UserType;
-    if ('service' in recoveryUser) { // It's a Worker
-        setWorkers(updateUserInStorage as (prev: Worker[]) => Worker[]);
-        recoveredUserType = 'worker';
-    } else { // It's a User
-        setUsers(updateUserInStorage as (prev: User[]) => User[]);
-        recoveredUserType = 'user';
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to reset password');
+      }
+
+      const updateUserInStorage = (prev: (User | Worker)[]) => prev.map(u => u.id === recoveryUser.id ? { ...u, password } : u);
+
+      let recoveredUserType: UserType;
+      if ('service' in recoveryUser) { // It's a Worker
+          setWorkers(updateUserInStorage as (prev: Worker[]) => Worker[]);
+          recoveredUserType = 'worker';
+      } else { // It's a User
+          setUsers(updateUserInStorage as (prev: User[]) => User[]);
+          recoveredUserType = 'user';
+      }
+      
+      // Log the user in
+      setCurrentUser({ ...recoveryUser, password });
+      setUserType(recoveredUserType);
+
+      // Clean up recovery state
+      setRecoveryUser(null);
+      setRecoveryCode(null);
+      resolveToast(loadingId, true, t('password reset success'));
+      return true;
+    } catch (err: any) {
+      console.error('Password reset failure:', err);
+      resolveToast(loadingId, false, err.message || 'Error updating password');
+      setRecoveryError(err.message || 'Error resetting password');
+      return false;
     }
-    
-    // Log the user in
-    setCurrentUser({ ...recoveryUser, password });
-    setUserType(recoveredUserType);
-
-    // Clean up recovery state
-    setRecoveryUser(null);
-    setRecoveryCode(null);
-    showToast(t('password reset success'), 'success');
-    // The useEffect will handle navigation to the dashboard
-    return true;
   };
 
   const handleVerificationSubmit = (workerId: string, idPhotoUrl: string, selfiePhotoUrl: string) => {
@@ -641,15 +764,7 @@ const AppInner: React.FC = () => {
       }
       return w;
     }));
-    setNotifications(prev => [...prev, {
-      id: `notif-verify-${Date.now()}`,
-      userId: currentAdminId,
-      type: 'new_registration',
-      message: `New provider ${workerName} requires identity verification.`,
-      isRead: false,
-      timestamp: new Date().toISOString(),
-      relatedEntityId: workerId,
-    }]);
+    sendNotification(currentAdminId, 'new_registration', `New provider ${workerName} requires identity verification.`, workerId);
     setView({ screen: 'VERIFICATION_PENDING' });
   };
 
@@ -675,15 +790,7 @@ const AppInner: React.FC = () => {
         return newWorkers;
     });
 
-    setNotifications(prev => [...prev, {
-      id: `notif-approved-${Date.now()}`,
-      userId: workerId,
-      type: 'status_update',
-      message: '¡Felicitaciones! Tu cuenta TUFIX fue aprobada. Ya podés iniciar sesión.',
-      isRead: false,
-      timestamp: new Date().toISOString(),
-      relatedEntityId: workerId,
-    }]);
+    sendNotification(workerId, 'status_update', '¡Felicitaciones! Tu cuenta TUFIX fue aprobada. Ya podés iniciar sesión.', workerId);
     
     if (approvedWorkerForSpreadsheet) {
         showToast(t('account has been approved', {name: approvedWorkerForSpreadsheet.name}), 'success');
@@ -718,15 +825,7 @@ const AppInner: React.FC = () => {
         return newWorkers;
     });
 
-    setNotifications(prev => [...prev, {
-      id: `notif-declined-${Date.now()}`,
-      userId: workerId,
-      type: 'status_update',
-      message: `We're sorry, your TUFIX account application was not approved. Reason: ${reason}`,
-      isRead: false,
-      timestamp: new Date().toISOString(),
-      relatedEntityId: workerId,
-    }]);
+    sendNotification(workerId, 'status_update', `We're sorry, your TUFIX account application was not approved. Reason: ${reason}`, workerId);
     
     if (declinedWorkerForSpreadsheet) {
         showToast(t('account has been declined', {name: declinedWorkerForSpreadsheet.name}), 'warning');
@@ -762,16 +861,7 @@ const AppInner: React.FC = () => {
       createdAt: new Date().toISOString(),
     };
     setJobRequests(prev => [newJob, ...prev]);
-    // Simulate notification for worker
-    setNotifications(prev => [...prev, {
-      id: `notif-${Date.now()}`,
-      userId: details.worker.id,
-      type: 'new_job',
-      message: `Tenés una nueva solicitud de trabajo de ${currentUser!.name} para ${t(details.worker.service)}.`,
-      isRead: false,
-      timestamp: new Date().toISOString(),
-      relatedEntityId: newJob.id
-    }]);
+    sendNotification(details.worker.id, 'new_job', `Tenés una nueva solicitud de trabajo de ${currentUser!.name} para ${t(details.worker.service)}.`, newJob.id);
     setView({ screen: 'MY_JOBS' });
     showToast(t('booking request submitted successfully'), 'success');
   };
@@ -844,15 +934,7 @@ const AppInner: React.FC = () => {
 
     // Notify the other party
     const recipientId = userType === 'user' ? job.workerId : job.user.id;
-    setNotifications(prev => [...prev, {
-        id: `notif-cancel-${Date.now()}`,
-        userId: recipientId,
-        type: 'status_update',
-        message: `Tu solicitud de ${t(job.service)} del ${new Date(job.date + 'T00:00:00').toLocaleDateString()} fue cancelada.`,
-        isRead: false,
-        timestamp: new Date().toISOString(),
-        relatedEntityId: job.id
-    }]);
+    sendNotification(recipientId, 'status_update', `Tu solicitud de ${t(job.service)} del ${new Date(job.date + 'T00:00:00').toLocaleDateString()} fue cancelada.`, job.id);
   };
   
   const handleUpdateJobStatus = async (jobId: string, status: JobRequest['status']) => {
@@ -910,15 +992,7 @@ const AppInner: React.FC = () => {
     }
 
     if (notificationMessage) {
-        setNotifications(prev => [...prev, {
-            id: `notif-${status}-${Date.now()}`,
-            userId: recipientId,
-            type: 'status_update',
-            message: notificationMessage,
-            isRead: false,
-            timestamp: new Date().toISOString(),
-            relatedEntityId: job.id,
-        }]);
+        sendNotification(recipientId, 'status_update', notificationMessage, job.id);
     }
     
     // Navigate based on status
@@ -988,14 +1062,40 @@ const AppInner: React.FC = () => {
     }
   };
 
-  const handleSaveWorkerProfile = (updatedWorker: Worker) => {
+  const handleSaveWorkerProfile = async (updatedWorker: Worker) => {
+    if (auth.currentUser && auth.currentUser.email !== updatedWorker.email) {
+      try {
+        const { updateEmail } = await import('firebase/auth');
+        await updateEmail(auth.currentUser, updatedWorker.email);
+      } catch (err: any) {
+        console.error('Failed to update email in Firebase Auth:', err);
+        showToast(`No se pudo actualizar el email en Auth: ${err.message}`, 'error');
+      }
+    }
+    const oldWorker = workers.find(w => w.id === updatedWorker.id) || currentUser;
+    const history = updateCredentialsHistory(oldWorker || {}, updatedWorker);
+    updatedWorker.credentialsHistory = history;
+
     setWorkers(prev => prev.map(w => w.id === updatedWorker.id ? updatedWorker : w));
     setCurrentUser(updatedWorker);
     setView({ screen: 'WORKER_DASHBOARD' });
     showToast(t('profile updated successfully'), 'success');
   };
   
-  const handleSaveUserProfile = (updatedUser: User) => {
+  const handleSaveUserProfile = async (updatedUser: User) => {
+    if (auth.currentUser && auth.currentUser.email !== updatedUser.email) {
+      try {
+        const { updateEmail } = await import('firebase/auth');
+        await updateEmail(auth.currentUser, updatedUser.email);
+      } catch (err: any) {
+        console.error('Failed to update email in Firebase Auth:', err);
+        showToast(`No se pudo actualizar el email en Auth: ${err.message}`, 'error');
+      }
+    }
+    const oldUser = users.find(u => u.id === updatedUser.id) || currentUser;
+    const history = updateCredentialsHistory(oldUser || {}, updatedUser);
+    updatedUser.credentialsHistory = history;
+
     setUsers(prev => prev.map(u => u.id === updatedUser.id ? updatedUser : u));
     setCurrentUser(updatedUser);
     setView({ screen: 'USER_DASHBOARD' });
@@ -1010,7 +1110,7 @@ const AppInner: React.FC = () => {
     setNotifications(prev => prev.map(n => n.id === notification.id ? { ...n, isRead: true } : n));
     
     if (notification.type === 'new_message') {
-      setView({ screen: 'MESSAGING', conversationId: notification.relatedEntityId });
+      setView({ screen: 'MESSAGING', conversationId: notification.relatedEntityId, backView: view });
       return;
     }
 
@@ -1027,7 +1127,7 @@ const AppInner: React.FC = () => {
     }
     
     if (notification.type === 'new_support_chat' && userType === 'admin') {
-      setView({ screen: 'MESSAGING', conversationId: notification.relatedEntityId });
+      setView({ screen: 'MESSAGING', conversationId: notification.relatedEntityId, backView: view });
       return;
     }
 
@@ -1068,7 +1168,7 @@ const AppInner: React.FC = () => {
   const handleContact = (recipient: User | Worker) => {
     // simplified: find or create conversation and open messaging
     const conversationId = `conv_${[currentUser!.id, recipient.id].sort().join('_')}`;
-    setView({ screen: 'MESSAGING', conversationId });
+    setView({ screen: 'MESSAGING', conversationId, backView: view });
   };
   
   const handleAdminViewConversation = (conversationId: string) => {
@@ -1107,10 +1207,11 @@ const AppInner: React.FC = () => {
     }
   };
 
-  const handleSendMessage = (receiverId: string, content: { text?: string; imageUrl?: string; }) => {
+  const handleSendMessage = async (receiverId: string, content: { text?: string; imageUrl?: string; videoUrl?: string; }) => {
+    if (!currentUser) return;
     const newMessage: Message = {
       id: `msg-${Date.now()}`,
-      senderId: currentUser!.id,
+      senderId: currentUser.id,
       receiverId,
       timestamp: new Date().toISOString(),
       isRead: false
@@ -1120,21 +1221,19 @@ const AppInner: React.FC = () => {
       newMessage.text = content.text;
     } else if (content.imageUrl) {
       newMessage.imageUrl = content.imageUrl;
+    } else if (content.videoUrl) {
+      newMessage.videoUrl = content.videoUrl;
     }
     
-    setMessages(prev => [...prev, newMessage]);
+    try {
+      await setDoc(doc(db, 'messages', newMessage.id), newMessage);
 
-    // Add notification for the receiver
-    const conversationId = `conv_${[currentUser!.id, receiverId].sort().join('_')}`;
-    setNotifications(prev => [...prev, {
-      id: `notif-msg-${Date.now()}`,
-      userId: receiverId,
-      type: 'new_message',
-      message: `Tenés un nuevo mensaje de ${currentUser!.name}.`,
-      isRead: false,
-      timestamp: new Date().toISOString(),
-      relatedEntityId: conversationId,
-    }]);
+      // Add notification for the receiver directly via sendNotification API
+      const conversationId = `conv_${[currentUser.id, receiverId].sort().join('_')}`;
+      sendNotification(receiverId, 'new_message', `Tenés un nuevo mensaje de ${currentUser.name}.`, conversationId);
+    } catch (err) {
+      console.error('Failed to send message:', err);
+    }
   };
 
   const handleCreateAndSendInvoice = async (jobId: string, invoiceData: { items: InvoiceLineItem[], subtotal: number, platformFee: number, total: number }) => {
@@ -1164,18 +1263,8 @@ const AppInner: React.FC = () => {
         finalPrice: invoiceData.subtotal,
       });
 
-      // Write notification directly to Firestore
-      const notifId = `notif-inv-${Date.now()}`;
-      const cleanNotification = {
-          id: notifId,
-          userId: job.user.id,
-          type: 'status_update',
-          message: `${worker.name} envió una factura por ${newInvoice.total.toFixed(2)} ${newInvoice.currency}.`,
-          isRead: false,
-          timestamp: new Date().toISOString(),
-          relatedEntityId: job.id
-      };
-      await setDoc(doc(db, 'notifications', notifId), cleanNotification);
+      // Write notification directly via sendNotification API
+      sendNotification(job.user.id, 'status_update', `${worker.name} envió una factura por ${newInvoice.total.toFixed(2)} ${newInvoice.currency}.`, job.id);
 
       // Navigate after successful writes
       const updatedJob = { ...job, invoiceId: newInvoice.id, finalPrice: invoiceData.subtotal };
@@ -1202,8 +1291,8 @@ const AppInner: React.FC = () => {
         transactionId,
       });
 
-      // Update the job status to 'in_progress' in Firestore
-      await updateDoc(doc(db, 'jobRequests', invoice.jobId), { status: 'in_progress' });
+      // Keep job status as 'accepted' so the worker can click 'Start Job' to mark it as started
+      // await updateDoc(doc(db, 'jobRequests', invoice.jobId), { status: 'in_progress' });
 
       // Create the transaction directly in Firestore
       const newTransaction: Transaction = {
@@ -1221,18 +1310,8 @@ const AppInner: React.FC = () => {
       };
       await setDoc(doc(db, 'transactions', transactionId), newTransaction);
 
-      // Write notification directly to Firestore
-      const notifId = `notif-paid-${Date.now()}`;
-      const cleanNotification = {
-          id: notifId,
-          userId: invoice.workerId,
-          type: 'status_update',
-          message: `El pago de la factura #${invoice.id.slice(-6)} fue asegurado. Esperando confirmación del cliente para liberar los fondos.`,
-          isRead: false,
-          timestamp: now,
-          relatedEntityId: invoice.jobId,
-      };
-      await setDoc(doc(db, 'notifications', notifId), cleanNotification);
+      // Write notification directly via sendNotification API
+      sendNotification(invoice.workerId, 'status_update', `El pago de la factura #${invoice.id.slice(-6)} fue asegurado. Esperando confirmación del cliente para liberar los fondos.`, invoice.jobId);
 
       showToast(t('payment successful funds held securely'), 'success');
     } catch (err: any) {
@@ -1269,16 +1348,8 @@ const AppInner: React.FC = () => {
     setDisputes(prev => [...prev, newDispute]);
     setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId: newDispute.id } : j));
     
-    // Notify admin
-    setNotifications(prev => [...prev, {
-        id: `notif-disp-${Date.now()}`,
-        userId: ADMIN_ID,
-        type: 'new_dispute',
-        message: `${currentUser!.name} abrió una disputa para el trabajo #${jobId.slice(-6)}.`,
-        isRead: false,
-        timestamp: new Date().toISOString(),
-        relatedEntityId: newDispute.id
-    }]);
+    // Notify admin via sendNotification API
+    sendNotification(currentAdminId, 'new_dispute', `${currentUser!.name} abrió una disputa para el trabajo #${jobId.slice(-6)}.`, newDispute.id);
     
     showAlert(t('provide dispute reason alert'));
     
@@ -1305,15 +1376,7 @@ const AppInner: React.FC = () => {
     if (job) {
         // Notify both parties
         [job.user.id, job.workerId].forEach(userId => {
-            setNotifications(prev => [...prev, {
-                id: `notif-disp-upd-${userId}-${Date.now()}`,
-                userId: userId,
-                type: 'dispute_update',
-                message: `Un administrador envió un mensaje sobre tu disputa del trabajo #${job.id.slice(-6)}.`,
-                isRead: false,
-                timestamp: new Date().toISOString(),
-                relatedEntityId: disputeId,
-            }]);
+            sendNotification(userId, 'dispute_update', `Un administrador envió un mensaje sobre tu disputa del trabajo #${job.id.slice(-6)}.`, disputeId);
         });
     }
   };
@@ -1370,15 +1433,7 @@ const AppInner: React.FC = () => {
 
       // Notify both parties
       [job.user.id, job.workerId].forEach(userId => {
-        setNotifications(prev => [...prev, {
-            id: `notif-disp-res-${userId}-${Date.now()}`,
-            userId: userId,
-            type: 'dispute_update',
-            message: `Tu disputa para el trabajo #${job.id.slice(-6)} fue resuelta.`,
-            isRead: false,
-            timestamp: now,
-            relatedEntityId: disputeId,
-        }]);
+        sendNotification(userId, 'dispute_update', `Tu disputa para el trabajo #${job.id.slice(-6)} fue resuelta.`, disputeId);
       });
       
       showToast(t('dispute has been resolved and funds have been processed'), 'success');
@@ -1437,20 +1492,12 @@ const AppInner: React.FC = () => {
 
     setMessages(prev => [...prev, ...newMessages]);
 
-    // Create notification for admin
-    setNotifications(prev => [...prev, {
-        id: `notif-support-${Date.now()}`,
-        userId: currentAdminId,
-        type: 'new_support_chat',
-        message: `New live support request from ${currentUser.name}.`,
-        isRead: false,
-        timestamp: new Date().toISOString(),
-        relatedEntityId: conversationId,
-    }]);
+    // Create notification for admin via sendNotification API
+    sendNotification(currentAdminId, 'new_support_chat', `New live support request from ${currentUser.name}.`, conversationId);
 
     // Alert user and redirect to conversation
     showToast(t('you have been connected to a live support agent'), 'success');
-    setView({ screen: 'MESSAGING', conversationId });
+    setView({ screen: 'MESSAGING', conversationId, backView: view });
   };
 
   const allWorkers = workers; // Pass all workers to UserDashboard
@@ -1480,7 +1527,17 @@ const AppInner: React.FC = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || t('Failed to delete user'));
+        const isNotFound = data.error && (data.error.includes('NOT_FOUND') || data.error.includes('not-found') || data.error.includes('5'));
+        if (isNotFound) {
+          console.warn('User not found in Auth/Firestore during delete, cleaning up UI/Firestore locally');
+          try {
+            await deleteDoc(doc(db, 'users', userToDelete.id));
+          } catch (e) {
+            console.error('Failed client-side delete doc fallback:', e);
+          }
+        } else {
+          throw new Error(data.error || t('Failed to delete user'));
+        }
       }
 
       // UI Feedback & Automatic Refresh
@@ -1520,7 +1577,17 @@ const AppInner: React.FC = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || t('Failed to delete worker'));
+        const isNotFound = data.error && (data.error.includes('NOT_FOUND') || data.error.includes('not-found') || data.error.includes('5'));
+        if (isNotFound) {
+          console.warn('Worker not found in Auth/Firestore during delete, cleaning up UI/Firestore locally');
+          try {
+            await deleteDoc(doc(db, 'workers', workerToDelete.id));
+          } catch (e) {
+            console.error('Failed client-side delete doc fallback:', e);
+          }
+        } else {
+          throw new Error(data.error || t('Failed to delete worker'));
+        }
       }
 
       // UI Feedback & Automatic Refresh
@@ -1747,8 +1814,13 @@ const AppInner: React.FC = () => {
             onMarkAsRead={handleMarkMessagesAsRead}
             onViewProfile={handleViewParticipantProfile}
             onBack={() => {
-              if(userType === 'admin') setView({ screen: 'ADMIN_DASHBOARD' });
-              else setView({ screen: 'CONVERSATIONS' });
+              if (view.backView) {
+                setView(view.backView);
+              } else if (userType === 'admin') {
+                setView({ screen: 'ADMIN_DASHBOARD' });
+              } else {
+                setView({ screen: 'CONVERSATIONS' });
+              }
             }}
             t={t}
         />

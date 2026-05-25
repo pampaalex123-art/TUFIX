@@ -170,6 +170,46 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
             </div>
 
         </div>
+        
+        {/* Credentials and History Section (Only visible to admin) */}
+        <div className="bg-slate-50 border-t border-slate-200 p-8">
+            <h2 className="text-2xl font-bold text-slate-900 mb-6">Credenciales de Acceso</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                    <h3 className="font-semibold text-slate-800 mb-4">Credenciales Actuales</h3>
+                    <div className="space-y-3 text-sm">
+                        <p className="flex justify-between border-b border-slate-100 pb-2">
+                            <span className="text-slate-500 font-medium">Email:</span>
+                            <span className="text-slate-900 font-semibold select-all">{user.email}</span>
+                        </p>
+                        <p className="flex justify-between border-b border-slate-100 pb-2">
+                            <span className="text-slate-500 font-medium">Contraseña:</span>
+                            <span className="text-slate-900 font-semibold select-all font-mono">{user.password || '(No registrada)'}</span>
+                        </p>
+                    </div>
+                </div>
+                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+                    <h3 className="font-semibold text-slate-800 mb-4">Historial de Cambios</h3>
+                    <div className="space-y-3 max-h-[160px] overflow-y-auto pr-2 text-xs">
+                        {user.credentialsHistory && user.credentialsHistory.length > 0 ? (
+                            user.credentialsHistory.map((item, idx) => (
+                                <div key={idx} className="border-b border-slate-100 pb-2">
+                                    <div className="flex justify-between text-slate-400 font-medium mb-1">
+                                        <span>Modificación #{idx + 1}</span>
+                                        <span>{new Date(item.updatedAt).toLocaleString()}</span>
+                                    </div>
+                                    <p className="text-slate-700">Email: <span className="font-semibold text-slate-900">{item.email}</span></p>
+                                    <p className="text-slate-700">Contraseña: <span className="font-semibold text-slate-900 font-mono">{item.password || '••••••••'}</span></p>
+                                </div>
+                            ))
+                        ) : (
+                            <p className="text-slate-500 italic">No hay historial registrado.</p>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+
       </div>
     </div>
   );

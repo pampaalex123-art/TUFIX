@@ -86,22 +86,34 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
         </div>
       )}
 
-      <video
-        ref={videoRef}
-        src="/WhatsApp%20Video%202026-05-16%20at%209.30.00%20PM.mp4"
-        playsInline
-        muted
-        controls={false}
-        preload="auto"
-        style={{
-          maxWidth: '100%',
-          maxHeight: '100%',
-          width: 'auto',
-          height: 'auto',
-          borderRadius: 16,
-          boxShadow: '0 4px 32px rgba(0,0,0,0.12)',
-        }}
-      />
+      <div style={{
+        overflow: 'hidden',
+        borderRadius: 16,
+        boxShadow: '0 4px 32px rgba(0,0,0,0.12)',
+        maxWidth: '100%',
+        maxHeight: '100%',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}>
+        <video
+          ref={videoRef}
+          src="/WhatsApp%20Video%202026-05-16%20at%209.30.00%20PM.mp4"
+          playsInline
+          muted
+          controls={false}
+          preload="auto"
+          style={{
+            maxWidth: '100%',
+            maxHeight: '100%',
+            width: 'auto',
+            height: 'auto',
+            transform: 'scale(1.03)',
+            border: 'none',
+            outline: 'none',
+          }}
+        />
+      </div>
 
       <style>{`
         @keyframes slideDown {
