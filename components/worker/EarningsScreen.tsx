@@ -232,22 +232,24 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
     });
 
     const maxAmount = Math.max(...last6.map(m => m.amount), 100);
-    const chartHeight = 100;
-    const chartWidth = 400;
-    const topPadding = 20;
-    const bottomPadding = 20;
-    const graphHeight = chartHeight - topPadding - bottomPadding; // 60
+    const chartHeight = 150;
+    const chartWidth = 500;
+    const topPadding = 35;
+    const bottomPadding = 25;
+    const leftPadding = 50;
+    const graphWidth = chartWidth - leftPadding - 15; // 435
+    const graphHeight = chartHeight - topPadding - bottomPadding; // 90
 
     const points = last6.map((m, idx) => {
-      const x = (idx / 5) * chartWidth;
+      const x = leftPadding + (idx / 5) * graphWidth;
       const y = chartHeight - bottomPadding - (m.amount / maxAmount) * graphHeight;
       return { x, y, amount: m.amount, name: m.name };
     });
 
     const pointsStr = points.map(p => `${p.x},${p.y}`).join(' ');
-    const areaPointsStr = `0,${chartHeight} ` + pointsStr + ` 400,${chartHeight}`;
+    const areaPointsStr = `${leftPadding},${chartHeight - bottomPadding} ` + pointsStr + ` ${leftPadding + graphWidth},${chartHeight - bottomPadding}`;
 
-    return { points, pointsStr, areaPointsStr, last6, maxAmount };
+    return { points, pointsStr, areaPointsStr, last6, maxAmount, leftPadding, graphWidth, topPadding, bottomPadding, graphHeight };
   }, [workerInvoices, currentYear, currentMonth]);
 
   const avgMonthlyEarnings = useMemo(() => {
@@ -308,63 +310,26 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
         {showPerformance && (
           <div className="p-6 space-y-6">
             
-            {/* ROW 1: Earnings Details */}
+            {/* ROW 1: Performance Cards */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
               {/* Card 1: Monthly/Total Earnings */}
               <div className="bg-gradient-to-br from-purple-50/40 to-indigo-50/40 border border-purple-100 rounded-xl p-5 relative overflow-hidden group">
                 <div className="absolute -right-3 -top-3 text-purple-200/50 text-6xl select-none group-hover:scale-110 transition-transform">💰</div>
                 <p className="text-xs font-bold text-purple-600 uppercase tracking-wider">Ganancias del Mes</p>
-                <div className="flex items-center gap-1.5 mt-1">
-                  <p className="text-2xl font-black text-slate-900">{formatCurrency(performanceStats.monthEarnings, currency)}</p>
-                  {performanceStats.growthPercent !== 0 && (
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5 ${performanceStats.growthPercent > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                      {performanceStats.growthPercent > 0 ? '▲' : '▼'} {Math.abs(performanceStats.growthPercent)}%
-                    </span>
-                  )}
-                </div>
+                <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(performanceStats.monthEarnings, currency)}</p>
                 <div className="flex items-center justify-between mt-3 pt-3 border-t border-purple-100/50 text-[11px] text-slate-500">
-                  <span>Total Histórico:</span>
+                  <span>Total Acumulado:</span>
                   <span className="font-semibold text-slate-700">{formatCurrency(performanceStats.totalEarnings, currency)}</span>
                 </div>
               </div>
 
-              {/* Card 2: Escrow / Held Funds */}
-              <div className="bg-gradient-to-br from-amber-50/40 to-orange-50/40 border border-amber-100 rounded-xl p-5 relative overflow-hidden group">
-                <div className="absolute -right-3 -top-3 text-amber-200/50 text-6xl select-none group-hover:scale-110 transition-transform">🔒</div>
-                <p className="text-xs font-bold text-amber-600 uppercase tracking-wider">Garantía Escrow (Retenido)</p>
-                <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(performanceStats.heldEscrow, currency)}</p>
-                <p className="text-[10px] text-slate-400 mt-2">
-                  Fondos protegidos. Pendiente: <span className="font-semibold text-slate-700">{formatCurrency(performanceStats.pendingInvoicesSum, currency)}</span>
-                </p>
-              </div>
-
-              {/* Card 3: Released Funds */}
-              <div className="bg-gradient-to-br from-green-50/40 to-emerald-50/40 border border-green-100 rounded-xl p-5 relative overflow-hidden group">
-                <div className="absolute -right-3 -top-3 text-green-200/50 text-6xl select-none group-hover:scale-110 transition-transform">✅</div>
-                <p className="text-xs font-bold text-green-600 uppercase tracking-wider">Ingresos Transferidos (Liberados)</p>
-                <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(performanceStats.releasedFunds, currency)}</p>
-                <p className="text-[10px] text-slate-400 mt-2">Pagados directamente a tu cuenta vinculada</p>
-              </div>
-
-              {/* Card 4: Commissions & Fees */}
-              <div className="bg-gradient-to-br from-slate-50 to-slate-100 border border-slate-200 rounded-xl p-5 relative overflow-hidden group">
-                <div className="absolute -right-3 -top-3 text-slate-300/50 text-6xl select-none group-hover:scale-110 transition-transform">📊</div>
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Comisiones de Plataforma</p>
-                <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(performanceStats.feesPaid, currency)}</p>
-                <p className="text-[10px] text-slate-400 mt-2">Comisión de 10% cobrada por servicios de la plataforma</p>
-              </div>
-            </div>
-
-            {/* ROW 2: Activity & Optimization details */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-              
-              {/* Metric 5: Completion Rate */}
+              {/* Card 2: Completion Rate */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between group">
                 <div className="flex-grow min-w-0">
                   <p className="text-xs font-bold text-green-600 uppercase tracking-wider">Tasa de Completado</p>
                   <p className="text-2xl font-black text-slate-900 mt-2">{performanceStats.completionRate}%</p>
                   <p className="text-[11px] text-slate-500 mt-2">
-                    {performanceStats.completedCount} trabajos realizados
+                    {performanceStats.completedCount} {performanceStats.completedCount === 1 ? 'trabajo realizado' : 'trabajos realizados'}
                   </p>
                 </div>
                 <div className="flex-shrink-0 ml-3">
@@ -375,13 +340,13 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
                 </div>
               </div>
 
-              {/* Metric 6: Cancellation Rate */}
+              {/* Card 3: Cancellation Rate */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between group">
                 <div className="flex-grow min-w-0">
                   <p className="text-xs font-bold text-red-600 uppercase tracking-wider">Tasa de Cancelación</p>
                   <p className="text-2xl font-black text-slate-900 mt-2">{performanceStats.cancellationRate}%</p>
                   <p className="text-[11px] text-slate-500 mt-2">
-                    {performanceStats.cancelledCount} servicios cancelados
+                    {performanceStats.cancelledCount} {performanceStats.cancelledCount === 1 ? 'servicio cancelado' : 'servicios cancelados'}
                   </p>
                 </div>
                 <div className="flex-shrink-0 ml-3">
@@ -392,34 +357,7 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
                 </div>
               </div>
 
-              {/* Metric 7: Payment Type Breakdown */}
-              <div className="bg-white border border-slate-200 rounded-xl p-5 group flex flex-col justify-between">
-                <div>
-                  <p className="text-xs font-bold text-indigo-600 uppercase tracking-wider">Distribución del Tipo de Pago</p>
-                  <div className="space-y-1.5 mt-3 text-xs text-slate-700">
-                    <div className="flex justify-between">
-                      <span>💰 Pago Único:</span>
-                      <span className="font-bold">{performanceStats.oneTimeCount}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>🔄 Pago Recurrente (Mensual):</span>
-                      <span className="font-bold">{performanceStats.monthlyCount}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="w-full bg-slate-100 h-1.5 rounded-full mt-3 overflow-hidden flex">
-                  {performanceStats.oneTimeCount + performanceStats.monthlyCount > 0 ? (
-                    <>
-                      <div className="bg-purple-500 h-full" style={{ width: `${(performanceStats.oneTimeCount / (performanceStats.oneTimeCount + performanceStats.monthlyCount)) * 100}%` }} />
-                      <div className="bg-blue-400 h-full" style={{ width: `${(performanceStats.monthlyCount / (performanceStats.oneTimeCount + performanceStats.monthlyCount)) * 100}%` }} />
-                    </>
-                  ) : (
-                    <div className="bg-slate-300 w-full h-full" />
-                  )}
-                </div>
-              </div>
-
-              {/* Metric 8: Zonas Populares */}
+              {/* Card 4: Zonas Populares */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 group">
                 <p className="text-xs font-bold text-blue-600 uppercase tracking-wider mb-2">Zonas Populares</p>
                 {topNeighborhoods.length > 0 ? (
@@ -439,52 +377,6 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
               </div>
             </div>
 
-            {/* ROW 3: Advanced Insights & Payouts */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 pt-4 border-t border-slate-100">
-              {/* Card 9: Ticket Promedio */}
-              <div className="bg-gradient-to-br from-indigo-50/30 to-blue-50/30 border border-indigo-100 rounded-xl p-5 relative overflow-hidden group">
-                <div className="absolute -right-3 -top-3 text-indigo-200/50 text-6xl select-none group-hover:scale-110 transition-transform">🎫</div>
-                <p className="text-xs font-bold text-indigo-600 uppercase tracking-wider">Ticket Promedio</p>
-                <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(performanceStats.avgJobValue, currency)}</p>
-                <p className="text-[10px] text-slate-400 mt-2">Valor de facturación promedio por trabajo finalizado</p>
-              </div>
-
-              {/* Card 10: Mayor Cobro Único */}
-              <div className="bg-gradient-to-br from-emerald-50/30 to-teal-50/30 border border-emerald-100 rounded-xl p-5 relative overflow-hidden group">
-                <div className="absolute -right-3 -top-3 text-emerald-200/50 text-6xl select-none group-hover:scale-110 transition-transform">🏆</div>
-                <p className="text-xs font-bold text-emerald-600 uppercase tracking-wider">Mayor Cobro Único</p>
-                <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(performanceStats.highestPayout, currency)}</p>
-                <p className="text-[10px] text-slate-400 mt-2">El pago más alto registrado por un solo servicio</p>
-              </div>
-
-              {/* Card 11: Servicio Más Lucrativo */}
-              <div className="bg-gradient-to-br from-amber-50/30 to-yellow-50/30 border border-amber-100 rounded-xl p-5 relative overflow-hidden group">
-                <div className="absolute -right-3 -top-3 text-amber-200/50 text-6xl select-none group-hover:scale-110 transition-transform">⭐</div>
-                <p className="text-xs font-bold text-amber-600 uppercase tracking-wider">Servicio Más Lucrativo</p>
-                {performanceStats.mostLucrativeJob ? (
-                  <>
-                    <p className="text-lg font-black text-slate-900 mt-1 truncate">{t(performanceStats.mostLucrativeJob.service)}</p>
-                    <p className="text-[10px] text-slate-500 mt-1 truncate">
-                      Cliente: <span className="font-semibold text-slate-700">{performanceStats.mostLucrativeJob.user.name}</span>
-                    </p>
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      Ingreso: <span className="font-semibold text-green-600">{formatCurrency(performanceStats.mostLucrativeJob.finalPrice || 0, currency)}</span>
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-xs text-slate-400 mt-4 italic">No hay trabajos completados aún</p>
-                )}
-              </div>
-
-              {/* Card 12: Promedio Mensual */}
-              <div className="bg-gradient-to-br from-pink-50/30 to-rose-50/30 border border-pink-100 rounded-xl p-5 relative overflow-hidden group">
-                <div className="absolute -right-3 -top-3 text-pink-200/50 text-6xl select-none group-hover:scale-110 transition-transform">📅</div>
-                <p className="text-xs font-bold text-pink-600 uppercase tracking-wider">Promedio Mensual</p>
-                <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(avgMonthlyEarnings, currency)}</p>
-                <p className="text-[10px] text-slate-400 mt-2">Media de ingresos mensuales en meses de actividad</p>
-              </div>
-            </div>
-
             {/* SVG Income Trend Chart block (6 months) */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-slate-100">
               <div className="lg:col-span-1 space-y-3">
@@ -499,8 +391,8 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
               </div>
 
               <div className="lg:col-span-2 flex flex-col justify-center items-center bg-slate-50/50 border border-slate-200/50 rounded-xl p-5">
-                <div className="w-full relative h-[100px] flex items-end">
-                  <svg className="w-full h-full overflow-visible" viewBox="0 0 400 100" preserveAspectRatio="none">
+                <div className="w-full relative">
+                  <svg className="w-full h-auto overflow-visible" viewBox="0 0 500 150">
                     <defs>
                       <linearGradient id="chartGradEarnings" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.2" />
@@ -508,14 +400,17 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
                       </linearGradient>
                     </defs>
                     
-                    <line x1="0" y1="20" x2="400" y2="20" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
-                    <line x1="0" y1="50" x2="400" y2="50" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
-                    <line x1="0" y1="80" x2="400" y2="80" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
+                    {/* Grid lines */}
+                    <line x1={chartData6Months.leftPadding} y1={35} x2={chartData6Months.leftPadding + chartData6Months.graphWidth} y2={35} stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
+                    <line x1={chartData6Months.leftPadding} y1={80} x2={chartData6Months.leftPadding + chartData6Months.graphWidth} y2={80} stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
+                    <line x1={chartData6Months.leftPadding} y1={125} x2={chartData6Months.leftPadding + chartData6Months.graphWidth} y2={125} stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
 
+                    {/* Shaded Area */}
                     {chartData6Months.points.length > 1 && (
                       <polygon points={chartData6Months.areaPointsStr} fill="url(#chartGradEarnings)" />
                     )}
 
+                    {/* Trend Line */}
                     {chartData6Months.points.length > 1 && (
                       <polyline
                         fill="none"
@@ -527,31 +422,57 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
                       />
                     )}
 
+                    {/* X Axis labels inside SVG to guarantee perfect spacing */}
+                    {chartData6Months.points.map((p, idx) => (
+                      <text
+                        key={idx}
+                        x={p.x}
+                        y={142}
+                        textAnchor="middle"
+                        className="text-[10px] fill-current text-slate-400 font-bold"
+                      >
+                        {p.name}
+                      </text>
+                    ))}
+
+                    {/* Y-axis labels */}
+                    <text x={chartData6Months.leftPadding - 8} y={39} textAnchor="end" className="text-[10px] fill-current text-slate-400 font-bold">
+                      {formatCurrency(chartData6Months.maxAmount, currency)}
+                    </text>
+                    <text x={chartData6Months.leftPadding - 8} y={84} textAnchor="end" className="text-[10px] fill-current text-slate-400 font-bold">
+                      {formatCurrency(chartData6Months.maxAmount / 2, currency)}
+                    </text>
+                    <text x={chartData6Months.leftPadding - 8} y={129} textAnchor="end" className="text-[10px] fill-current text-slate-400 font-bold">
+                      {formatCurrency(0, currency)}
+                    </text>
+
+                    {/* Nodes and Tooltips */}
                     {chartData6Months.points.map((p, idx) => (
                       <g key={idx} className="group/node">
                         <circle
                           cx={p.x}
                           cy={p.y}
-                          r="4"
+                          r="4.5"
                           fill="#ffffff"
                           stroke="#8b5cf6"
                           strokeWidth="2.5"
                           className="hover:r-6 cursor-pointer transition-all duration-150"
                         />
+                        {/* Premium Capsule Tooltip */}
                         <g className="opacity-0 group-hover/node:opacity-100 transition-opacity duration-150 pointer-events-none">
                           <rect
-                            x={Math.max(p.x - 45, 2)}
-                            y={Math.max(p.y - 25, 2)}
-                            width="90"
+                            x={p.x - 35}
+                            y={p.y - 28}
+                            width="70"
                             height="18"
-                            rx="4"
+                            rx="9"
                             fill="#1e293b"
                           />
                           <text
                             x={p.x}
-                            y={Math.max(p.y - 12, 14)}
+                            y={p.y - 16}
                             fill="#ffffff"
-                            fontSize="8"
+                            fontSize="9"
                             fontWeight="bold"
                             textAnchor="middle"
                           >
@@ -561,12 +482,6 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
                       </g>
                     ))}
                   </svg>
-                </div>
-                
-                <div className="w-full flex justify-between px-1 mt-3 text-[10px] font-bold text-slate-400">
-                  {chartData6Months.points.map((p, idx) => (
-                    <span key={idx} className="text-center w-12">{p.name}</span>
-                  ))}
                 </div>
               </div>
             </div>
