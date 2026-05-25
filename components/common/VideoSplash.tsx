@@ -8,6 +8,7 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [offline, setOffline] = useState(false);
   const [fadeOut, setFadeOut] = useState(false);
+  const [isMuted, setIsMuted] = useState(false); // Try playing unmuted by default
   const doneRef = useRef(false);
 
   const finish = () => {
@@ -15,6 +16,15 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
     doneRef.current = true;
     setFadeOut(true);
     setTimeout(() => onComplete(), 600);
+  };
+
+  const toggleMute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (videoRef.current) {
+      const nextMuted = !videoRef.current.muted;
+      videoRef.current.muted = nextMuted;
+      setIsMuted(nextMuted);
+    }
   };
 
   useEffect(() => {
@@ -29,7 +39,17 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
     if (!video) { clearTimeout(hardFallback); finish(); return; }
 
     const tryPlay = () => {
-      video.play().catch(() => { clearTimeout(hardFallback); finish(); });
+      // Force match initial state
+      video.muted = isMuted;
+      video.play().catch(() => {
+        // If unmuted autoplay fails due to browser autoplay policies, fallback to muted autoplay
+        video.muted = true;
+        setIsMuted(true);
+        video.play().catch(() => {
+          clearTimeout(hardFallback);
+          finish();
+        });
+      });
     };
 
     video.addEventListener('canplay', tryPlay, { once: true });
@@ -95,14 +115,22 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+        position: 'relative',
       }}>
         <video
           ref={videoRef}
           src="/WhatsApp%20Video%202026-05-16%20at%209.30.00%20PM.mp4"
           playsInline
-          muted
+          muted={isMuted}
           controls={false}
           preload="auto"
+          onClick={() => {
+            if (videoRef.current) {
+              const nextMuted = !videoRef.current.muted;
+              videoRef.current.muted = nextMuted;
+              setIsMuted(nextMuted);
+            }
+          }}
           style={{
             maxWidth: '100%',
             maxHeight: '100%',
@@ -111,8 +139,51 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
             transform: 'scale(1.07)',
             border: 'none',
             outline: 'none',
+            cursor: 'pointer',
           }}
         />
+
+        {/* Floating sound toggle button */}
+        <button
+          onClick={toggleMute}
+          style={{
+            position: 'absolute',
+            bottom: 20,
+            right: 20,
+            zIndex: 20,
+            backgroundColor: 'rgba(15, 23, 42, 0.75)',
+            border: 'none',
+            borderRadius: '50%',
+            width: 44,
+            height: 44,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            color: '#ffffff',
+            backdropFilter: 'blur(8px)',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+            transition: 'transform 0.2s, background-color 0.2s',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = 'rgba(15, 23, 42, 0.9)';
+            e.currentTarget.style.transform = 'scale(1.05)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = 'rgba(15, 23, 42, 0.75)';
+            e.currentTarget.style.transform = 'scale(1)';
+          }}
+        >
+          {isMuted ? (
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" style={{ width: 20, height: 20 }}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75L19.5 12m0 0l2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6L4.5 9h-1.5v6h1.5l4.5 3.75V5.25z" />
+            </svg>
+          ) : (
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" style={{ width: 20, height: 20 }}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
+            </svg>
+          )}
+        </button>
       </div>
 
       <style>{`
