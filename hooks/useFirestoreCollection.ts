@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '../firebase';
-import { collection, onSnapshot, doc, setDoc, deleteDoc, writeBatch, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, doc, setDoc, deleteDoc, writeBatch, query, where, or } from 'firebase/firestore';
 
 enum OperationType {
   CREATE = 'create',
@@ -57,8 +57,9 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 export function useFirestoreCollection<T extends { id: string }>(
   collectionName: string, 
   initialValue: T[],
-  filterField?: string,
-  filterValue?: string
+  filterField?: string | string[],
+  filterValue?: any,
+  queryType: 'and' | 'or' | 'single' = 'single'
 ): [T[], (value: T[] | ((val: T[]) => T[])) => void] {
   const [data, setData] = useState<T[]>(initialValue);
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -72,6 +73,9 @@ export function useFirestoreCollection<T extends { id: string }>(
     return () => unsubscribeAuth();
   }, []);
 
+  const filterFieldSerialized = JSON.stringify(filterField);
+  const filterValueSerialized = JSON.stringify(filterValue);
+
   useEffect(() => {
     // 1. Listener Protection: Ensure auth is valid before starting
     if (!isAuthReady || !user) {
@@ -84,8 +88,26 @@ export function useFirestoreCollection<T extends { id: string }>(
     let q: any = collection(db, collectionName);
     // If a filter is provided, use it to avoid permission errors on broad queries
     if (filterField && filterValue) {
-      console.log(`Applying filter: ${filterField} == ${filterValue}`);
-      q = query(q, where(filterField, '==', filterValue));
+      if (Array.isArray(filterField)) {
+        if (queryType === 'or') {
+          console.log(`Applying OR filter on ${collectionName}`);
+          const wheres = filterField.map((field, idx) => {
+            const val = Array.isArray(filterValue) ? filterValue[idx] : filterValue;
+            return where(field, '==', val);
+          });
+          q = query(q, or(...wheres));
+        } else {
+          console.log(`Applying AND filter on ${collectionName}`);
+          const wheres = filterField.map((field, idx) => {
+            const val = Array.isArray(filterValue) ? filterValue[idx] : filterValue;
+            return where(field, '==', val);
+          });
+          q = query(q, ...wheres);
+        }
+      } else {
+        console.log(`Applying filter: ${filterField} == ${filterValue}`);
+        q = query(q, where(filterField, '==', filterValue));
+      }
     }
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -110,7 +132,7 @@ export function useFirestoreCollection<T extends { id: string }>(
       console.log(`Unsubscribing from ${collectionName}`);
       unsubscribe();
     };
-  }, [collectionName, isAuthReady, user, filterField, filterValue]);
+  }, [collectionName, isAuthReady, user, filterFieldSerialized, filterValueSerialized, queryType]);
 
   const setValue = useCallback((value: T[] | ((val: T[]) => T[])) => {
     if (!auth.currentUser) {

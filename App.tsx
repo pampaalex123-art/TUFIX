@@ -745,15 +745,33 @@ const AppInner: React.FC = () => {
       syncAdminClaim();
     }
   }, [currentUser]);
-  const [messages, setMessages] = useFirestoreCollection<Message>('messages', DUMMY_MESSAGES);
+  const [messages, setMessages] = useFirestoreCollection<Message>(
+    'messages',
+    DUMMY_MESSAGES,
+    userType === 'admin' ? undefined : ['senderId', 'receiverId', 'callerId'],
+    userType === 'admin' ? undefined : [currentUser?.id, currentUser?.id, currentUser?.id],
+    userType === 'admin' ? 'single' : 'or'
+  );
   const [invoices, setInvoices] = useFirestoreCollection<Invoice>(
-  'invoices',
-  [],
-  userType === 'admin' ? undefined : (userType === 'worker' ? 'workerId' : 'userId'),
-  userType === 'admin' ? undefined : currentUser?.id
-);
-  const [transactions, setTransactions] = useFirestoreCollection<Transaction>('transactions', []);
-  const [disputes, setDisputes] = useFirestoreCollection<Dispute>('disputes', []);
+    'invoices',
+    [],
+    userType === 'admin' ? undefined : (userType === 'worker' ? 'workerId' : 'userId'),
+    userType === 'admin' ? undefined : currentUser?.id
+  );
+  const [transactions, setTransactions] = useFirestoreCollection<Transaction>(
+    'transactions',
+    [],
+    userType === 'admin' ? undefined : ['clientId', 'workerId'],
+    userType === 'admin' ? undefined : [currentUser?.id, currentUser?.id],
+    userType === 'admin' ? 'single' : 'or'
+  );
+  const [disputes, setDisputes] = useFirestoreCollection<Dispute>(
+    'disputes',
+    [],
+    userType === 'admin' ? undefined : ['clientId', 'workerId'],
+    userType === 'admin' ? undefined : [currentUser?.id, currentUser?.id],
+    userType === 'admin' ? 'single' : 'or'
+  );
   const [termsContentArr, setTermsContentArr] = useFirestoreCollection<{id: string, termsContent: string}>('systemConfig', [{id: 'termsAndServices', termsContent: 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.'}]);
   const termsContent = termsContentArr[0]?.termsContent || '';
   const setTermsContent = (newContent: string) => setTermsContentArr([{id: 'termsAndServices', termsContent: newContent}]);
