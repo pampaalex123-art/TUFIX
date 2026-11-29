@@ -1,6 +1,26 @@
 import React from 'react';
 import { ServiceCategory } from './types';
 
+/**
+ * Launch promo: TUFIX platform fee is 0% until this is turned off.
+ * Flip `LAUNCH_PROMO_WAIVE_PLATFORM_FEE_DEFAULT` to `false` in
+ * `utils/platformFee.ts` to restore the standard 10% rate
+ * (`STANDARD_PLATFORM_FEE_RATE`). Optional env override, no code change:
+ * `VITE_LAUNCH_PROMO_WAIVE_PLATFORM_FEE=false` (client) or
+ * `LAUNCH_PROMO_WAIVE_PLATFORM_FEE=false` (API).
+ */
+export {
+  STANDARD_PLATFORM_FEE_RATE,
+  LAUNCH_PROMO_WAIVE_PLATFORM_FEE,
+  LAUNCH_PROMO_WAIVE_PLATFORM_FEE_DEFAULT,
+  getEffectivePlatformFeeRate,
+  standardPlatformFee,
+  calculateInvoiceTotals,
+  splitPayout,
+  marketplaceFee,
+  shouldShowLaunchPromo,
+} from './utils/platformFee';
+
 export const SERVICE_CATEGORIES = [
   {
     name: ServiceCategory.HANDYMAN,

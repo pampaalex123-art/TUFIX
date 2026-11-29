@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import Stripe from 'stripe';
 import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { LAUNCH_PROMO_WAIVE_PLATFORM_FEE } from '../../utils/platformFee';
 
 const initFirebase = () => {
   if (!getApps().length) {
@@ -64,6 +65,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       // Update invoice to held/paid
       const invoiceRef = db.collection('invoices').doc(invoiceId);
+      const invoiceSnap = await invoiceRef.get();
+      const invoiceData = invoiceSnap.data();
       batch.update(invoiceRef, {
         status: 'held',
         paidAt: now,
@@ -84,14 +87,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         // Create transaction record
         const txRef = db.collection('transactions').doc(transactionId);
+        const charged = (session.amount_total || 0) / 100;
+        const feeFields =
+          invoiceData && typeof invoiceData.platformFee === 'number'
+            ? {
+                subtotal: invoiceData.subtotal,
+                platformFee: invoiceData.platformFee,
+                total: invoiceData.total,
+              }
+            : LAUNCH_PROMO_WAIVE_PLATFORM_FEE
+              ? { subtotal: charged, platformFee: 0, total: charged }
+              : {};
         batch.set(txRef, {
           id: transactionId,
           invoiceId,
           jobId,
           workerId: workerId || '',
           stripeSessionId: session.id,
-          amount: (session.amount_total || 0) / 100,
-          currency: session.currency?.toUpperCase() || 'USD',
+          amount: charged,
+          // Stored invoice fee wins, so historical non-zero fees stay accurate.
+          // Launch-promo invoices persist platformFee 0 and total === subtotal.
+          ...feeFields,
+          currency: invoiceData?.currency || session.currency?.toUpperCase() || 'USD',
           status: 'held',
           paidAt: now,
           provider: 'stripe',

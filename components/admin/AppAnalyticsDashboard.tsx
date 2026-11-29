@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { User, Worker, JobRequest, Transaction } from '../../types';
+import { LAUNCH_PROMO_WAIVE_PLATFORM_FEE } from '../../constants';
 
 type Period = 'daily' | 'weekly' | 'monthly' | 'annual';
 type FilterView = 'overview' | 'jobs' | 'reviews' | 'specialties' | 'users';
@@ -536,7 +537,7 @@ const AppAnalyticsDashboard: React.FC<Props> = ({ users: _u, workers: _w, allJob
                         <KpiCard icon="👤" label="Total Usuarios" value={fmt(users.length)} sub="Clientes registrados" trend={growthPct.users} color="#6366f1" />
                         <KpiCard icon="🔧" label="Total Trabajadores" value={fmt(workers.length)} sub="Proveedores registrados" trend={growthPct.workers} color="#f59e0b" />
                         <KpiCard icon="📋" label="Total Trabajos" value={fmt(jobStats.total)} sub={`${jobStats.completionRate.toFixed(0)}% completados`} trend={growthPct.jobs} color="#10b981" />
-                        <KpiCard icon="💰" label="Ingresos Plataforma" value={`$${fmt(Math.round(totalRevenue))}`} sub="Comisiones acumuladas" color="#ef4444" />
+                        <KpiCard icon="💰" label="Ingresos Plataforma" value={`$${fmt(Math.round(totalRevenue))}`} sub={LAUNCH_PROMO_WAIVE_PLATFORM_FEE ? 'Histórico real · trabajos nuevos al 0%' : 'Comisiones acumuladas'} color="#ef4444" />
                         <KpiCard icon="🟢" label="Usuarios Activos" value={fmt(activeData.activeU)} sub={`Últimos (${periodLabel})`} trend={activeData.trendU} color="#3b82f6" />
                         <KpiCard icon="🟡" label="Trabaj. Activos" value={fmt(activeData.activeW)} sub={`Últimos (${periodLabel})`} trend={activeData.trendW} color="#ec4899" />
                         <KpiCard icon="✅" label="Completados" value={fmt(jobStats.completed)} sub={`${jobStats.completionRate.toFixed(1)}% del total`} color="#10b981" />
@@ -554,7 +555,7 @@ const AppAnalyticsDashboard: React.FC<Props> = ({ users: _u, workers: _w, allJob
                         <Section title="🔐 Logins por Periodo" subtitle="Hover para ver · click para ver quién entró">
                             <InteractiveLineChart data={loginData} color="#6366f1" label="logins" onClickPoint={openLogins} />
                         </Section>
-                        <Section title="💰 Ingresos por Periodo" subtitle="Comisiones de plataforma · hover para ver monto">
+                        <Section title="💰 Ingresos por Periodo" subtitle={LAUNCH_PROMO_WAIVE_PLATFORM_FEE ? 'Histórico real · trabajos nuevos al 0% por lanzamiento' : 'Comisiones de plataforma · hover para ver monto'}>
                             <InteractiveLineChart data={revenueData} color="#10b981" label="$" />
                         </Section>
                     </div>

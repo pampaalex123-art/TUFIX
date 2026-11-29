@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Invoice, Worker } from '../../types';
 import { formatCurrency } from '../../constants';
+import PlatformFeeLine from './PlatformFeeLine';
 import { Check, X, ChevronRight, Copy, Download, RefreshCw, ExternalLink } from 'lucide-react';
 import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -205,6 +206,26 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3 space-y-2 text-sm">
+            <div className="flex justify-between text-gray-600">
+              <span>{t('subtotal')}</span>
+              <span>{formatCurrency(invoice.subtotal, invoice.currency)}</span>
+            </div>
+            <PlatformFeeLine
+              subtotal={invoice.subtotal}
+              platformFee={invoice.platformFee}
+              currency={invoice.currency}
+              t={t}
+              showNote
+              labelClassName="text-gray-600"
+              amountClassName="text-gray-900"
+            />
+            <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-200">
+              <span>{t('total amount')}</span>
+              <span>Bs. {amount.toFixed(2)}</span>
+            </div>
+          </div>
+
           {/* Category tabs */}
           <div className="flex gap-2 overflow-x-auto pb-1">
             {CATEGORIES.map(cat => (
@@ -276,6 +297,17 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
           <div className="bg-green-50 border border-green-200 rounded-2xl p-4 text-center">
             <p className="text-xs text-green-600 font-medium">Monto exacto a transferir</p>
             <p className="text-4xl font-bold text-green-700 mt-1">Bs. {amount.toFixed(2)}</p>
+            <div className="mt-3 flex justify-center">
+              <PlatformFeeLine
+                subtotal={invoice.subtotal}
+                platformFee={invoice.platformFee}
+                currency={invoice.currency}
+                t={t}
+                showNote
+                labelClassName="text-xs text-green-700"
+                amountClassName="text-xs text-green-800"
+              />
+            </div>
             <div className="flex items-center justify-center gap-2 mt-2">
               <p className="text-xs font-mono text-green-600">Ref: {reference}</p>
               <button onClick={() => handleCopy(reference)} className="text-green-500 hover:text-green-700">
@@ -438,6 +470,18 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
             <p className="text-sm text-gray-500 mt-2">
               Al confirmar avisas al trabajador y al equipo TUFIX que realizaste la transferencia.
             </p>
+          </div>
+
+          <div className="rounded-xl border border-gray-100 bg-white p-3">
+            <PlatformFeeLine
+              subtotal={invoice.subtotal}
+              platformFee={invoice.platformFee}
+              currency={invoice.currency}
+              t={t}
+              showNote
+              labelClassName="text-sm text-gray-500"
+              amountClassName="text-sm text-gray-900"
+            />
           </div>
 
           {/* Summary */}

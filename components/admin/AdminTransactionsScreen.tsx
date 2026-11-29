@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Transaction, User, Worker } from '../../types';
 import { formatCurrency } from '../../constants';
+import { PlatformFeeInline } from '../shared/PlatformFeeLine';
 
 interface AdminTransactionsScreenProps {
     transactions: Transaction[];
@@ -160,7 +161,9 @@ const AdminTransactionsScreen: React.FC<AdminTransactionsScreenProps> = ({ trans
                                     </td>
                                     <td className="px-4 py-3 text-black">{formatDate(t_item.paidAt)}</td>
                                     <td className="px-4 py-3 font-semibold text-black">{formatCurrency(t_item.total, t_item.currency)}</td>
-                                    <td className="px-4 py-3 text-black">{formatCurrency(t_item.platformFee, t_item.currency)}</td>
+                                    <td className="px-4 py-3 text-black">
+                                        <PlatformFeeInline subtotal={t_item.subtotal} platformFee={t_item.platformFee} currency={t_item.currency} t={t} />
+                                    </td>
                                     <td className="px-4 py-3 text-black"><span className="capitalize">{getStatusLabel(t_item.status)}</span></td>
                                 </tr>
                             ))}
@@ -183,7 +186,7 @@ const AdminTransactionsScreen: React.FC<AdminTransactionsScreenProps> = ({ trans
                             </div>
                             <div className="flex justify-between text-xs text-black opacity-60">
                                 <span>{t('id prefix')} {t_item.id.slice(-8)}</span>
-                                <span>{t('fee prefix')} {formatCurrency(t_item.platformFee, t_item.currency)}</span>
+                                <span className="inline-flex items-center gap-1">{t('fee prefix')} <PlatformFeeInline subtotal={t_item.subtotal} platformFee={t_item.platformFee} currency={t_item.currency} t={t} /></span>
                             </div>
                         </div>
                     ))}

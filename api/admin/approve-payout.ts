@@ -3,6 +3,7 @@ import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { MercadoPagoConfig, Payment } from 'mercadopago';
+import { splitPayout } from '../../utils/platformFee';
 
 const initFirebase = () => {
   if (!getApps().length) {
@@ -57,8 +58,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!invoiceData) return res.status(404).json({ error: 'Invoice not found' });
 
       const total = invoiceData.total;
-      const workerAmount = Math.round(total * 0.9 * 100) / 100;
-      const tufixFee = Math.round(total * 0.1 * 100) / 100;
+      // 10% / 90% split is unchanged inside splitPayout; the launch promo resolves it to a 0 fee.
+      const { workerAmount, tufixFee } = splitPayout(total);
 
       // Get TUFIX holding account token
       const configDoc = await db.collection('config').doc('mercadopago').get();
