@@ -3,6 +3,7 @@ import { useToast } from '../common/Toast';
 import Spinner from '../common/Spinner';
 import { motion } from 'motion/react';
 import PhoneVerificationScreen from '../new/PhoneVerificationScreen';
+import { apiUrl } from '../../utils/api';
 
 interface WorkerVerificationScreenProps {
     workerId: string;
@@ -104,7 +105,7 @@ const WorkerVerificationScreen: React.FC<WorkerVerificationScreenProps> = ({ wor
             setVerificationCode(code);
             
             try {
-                const response = await fetch('/api/send-otp', {
+                const response = await fetch(apiUrl('/api/send-otp'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ phoneNumber, code }),

@@ -32,11 +32,14 @@ import ClientProfileForWorkerView from './components/new/ClientProfileForWorkerV
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
+import { apiUrl } from './utils/api';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, query, where, arrayUnion } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, arrayUnion } from 'firebase/firestore';
+import { documentIdOrNull, filtersForSession, incomingCallQuery, withDocumentId } from './utils/firestoreSafe';
 import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates, CallSession } from './types';
+import { DEFAULT_MARKET_COUNTRY, resolveSignupCountry } from './constants';
 import AiSupportBubble from './components/shared/AiSupportBubble';
 import { Content } from '@google/genai';
 import WorkerVerificationScreen from './components/worker/WorkerVerificationScreen';
@@ -208,9 +211,31 @@ const AppInner: React.FC = () => {
     setShowVideo(false);
   };
   const [currentUser, setCurrentUser] = useLocalStorage<User | Worker | null>('currentUser_v5', null);
+  const [authIdentity, setAuthIdentity] = useState<{ uid: string; email: string | null } | null>(() => (
+    auth.currentUser ? { uid: auth.currentUser.uid, email: auth.currentUser.email } : null
+  ));
   const [userType, setUserType] = useLocalStorage<UserType | null>('userType_v5', null);
   const [currentSessionId, setCurrentSessionId] = useLocalStorage<string | null>('activeSessionId_v5', null);
   const [view, setView] = useState<View>({ screen: 'AUTH' });
+
+  // A restored currentUser_v5 document can be missing `id` (the field is dropped when it
+  // was undefined). Fill it from the signed-in Firebase uid, which is the Firestore doc id,
+  // before any where()/doc() listener reads currentUser.id.
+  useEffect(() => {
+    return auth.onAuthStateChanged((user) => {
+      setAuthIdentity(user ? { uid: user.uid, email: user.email } : null);
+    });
+  }, []);
+
+  useEffect(() => {
+    const recoveredId = documentIdOrNull(authIdentity?.uid);
+    if (!recoveredId || !currentUser) return;
+    if (documentIdOrNull(currentUser.id)) return;
+    const storedEmail = typeof currentUser.email === 'string' ? currentUser.email.trim().toLowerCase() : '';
+    const authEmail = (authIdentity?.email || '').trim().toLowerCase();
+    if (storedEmail && authEmail && storedEmail !== authEmail) return;
+    setCurrentUser({ ...currentUser, id: recoveredId });
+  }, [authIdentity, currentUser]);
 
   // VoIP call state
   const [activeCall, setActiveCall] = useState<CallSession | null>(null);
@@ -300,6 +325,9 @@ const AppInner: React.FC = () => {
   };
 
   const initPeerConnection = async (callId: string, isCaller: boolean) => {
+    const safeCallId = documentIdOrNull(callId);
+    if (!safeCallId) return;
+
     // 1. Validate voice capabilities
     checkVoiceFeatures();
 
@@ -319,7 +347,7 @@ const AppInner: React.FC = () => {
       if (event.candidate) {
         const candidateStr = JSON.stringify(event.candidate.toJSON());
         const fieldName = isCaller ? 'callerCandidates' : 'receiverCandidates';
-        updateDoc(doc(db, 'messages', callId), {
+        updateDoc(doc(db, 'messages', safeCallId), {
           [fieldName]: arrayUnion(candidateStr)
         }).catch(e => console.error("Error saving ICE candidate to Firestore:", e));
       }
@@ -422,21 +450,17 @@ const AppInner: React.FC = () => {
 
   // Listen for incoming calls targeting current user
   useEffect(() => {
-    if (!currentUser) {
+    const q = incomingCallQuery(collection(db, 'messages'), currentUser?.id);
+    if (!q) {
       setActiveCall(null);
       return;
     }
 
-    const q = query(
-      collection(db, 'messages'),
-      where('receiverId', '==', currentUser.id),
-      where('status', '==', 'ringing')
-    );
-
     const unsubscribe = onSnapshot(q, (snapshot) => {
       snapshot.docChanges().forEach((change) => {
         if (change.type === 'added') {
-          const callData = change.doc.data() as CallSession;
+          const callData = withDocumentId(change.doc.data() as CallSession, change.doc.id);
+          if (!callData) return;
           setActiveCall((prev) => {
             if (prev) {
               // We are busy, automatically reject incoming call
@@ -455,15 +479,17 @@ const AppInner: React.FC = () => {
 
   // Listen to active call updates
   useEffect(() => {
-    if (!activeCall) {
+    const callId = documentIdOrNull(activeCall?.id);
+    if (!callId) {
       cleanUpCall();
       return;
     }
 
-    const callRef = doc(db, 'messages', activeCall.id);
+    const callRef = doc(db, 'messages', callId);
     const unsubscribe = onSnapshot(callRef, async (snapshot) => {
       if (snapshot.exists()) {
-        const callData = snapshot.data() as CallSession;
+        const callData = withDocumentId(snapshot.data() as CallSession, snapshot.id);
+        if (!callData) return;
         setActiveCall(callData);
 
         if (callData.status === 'ringing') {
@@ -698,14 +724,16 @@ const AppInner: React.FC = () => {
     }
   }, [view.screen, currentUser, userType]);
   
+  const sessionFilters = filtersForSession(userType, currentUser?.id);
   const [workers, setWorkers] = useFirestoreCollection<Worker>('workers', []);
   const [jobRequests, setJobRequests] = useFirestoreCollection<JobRequest>('jobRequests', DUMMY_JOB_REQUESTS);
   const [users, setUsers] = useFirestoreCollection<User>('users', DUMMY_USERS);
   const [notifications, setNotifications] = useFirestoreCollection<AppNotification>(
-    'notifications', 
+    'notifications',
     DUMMY_NOTIFICATIONS,
-    userType === 'admin' ? undefined : 'userId',
-    userType === 'admin' ? undefined : currentUser?.id
+    sessionFilters.notifications.field,
+    sessionFilters.notifications.value,
+    sessionFilters.notifications.queryType,
   );
 
   // Admin Claim Sync: Ensure system admins have the correct custom claims
@@ -722,7 +750,7 @@ const AppInner: React.FC = () => {
           
           if (!decodedToken.admin) {
             console.log('Admin claim missing for system admin. Syncing...');
-            const response = await fetch('/api/admin/promote', {
+            const response = await fetch(apiUrl('/api/admin/promote'), {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -749,29 +777,30 @@ const AppInner: React.FC = () => {
   const [messages, setMessages] = useFirestoreCollection<Message>(
     'messages',
     DUMMY_MESSAGES,
-    userType === 'admin' ? undefined : ['senderId', 'receiverId', 'callerId'],
-    userType === 'admin' ? undefined : [currentUser?.id, currentUser?.id, currentUser?.id],
-    userType === 'admin' ? 'single' : 'or'
+    sessionFilters.messages.field,
+    sessionFilters.messages.value,
+    sessionFilters.messages.queryType,
   );
   const [invoices, setInvoices] = useFirestoreCollection<Invoice>(
     'invoices',
     [],
-    userType === 'admin' ? undefined : (userType === 'worker' ? 'workerId' : 'userId'),
-    userType === 'admin' ? undefined : currentUser?.id
+    sessionFilters.invoices.field,
+    sessionFilters.invoices.value,
+    sessionFilters.invoices.queryType,
   );
   const [transactions, setTransactions] = useFirestoreCollection<Transaction>(
     'transactions',
     [],
-    userType === 'admin' ? undefined : ['clientId', 'workerId'],
-    userType === 'admin' ? undefined : [currentUser?.id, currentUser?.id],
-    userType === 'admin' ? 'single' : 'or'
+    sessionFilters.transactions.field,
+    sessionFilters.transactions.value,
+    sessionFilters.transactions.queryType,
   );
   const [disputes, setDisputes] = useFirestoreCollection<Dispute>(
     'disputes',
     [],
-    userType === 'admin' ? undefined : ['clientId', 'workerId'],
-    userType === 'admin' ? undefined : [currentUser?.id, currentUser?.id],
-    userType === 'admin' ? 'single' : 'or'
+    sessionFilters.disputes.field,
+    sessionFilters.disputes.value,
+    sessionFilters.disputes.queryType,
   );
   const [termsContentArr, setTermsContentArr] = useFirestoreCollection<{id: string, termsContent: string}>('systemConfig', [{id: 'termsAndServices', termsContent: 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.'}]);
   const termsContent = termsContentArr[0]?.termsContent || '';
@@ -802,7 +831,7 @@ const AppInner: React.FC = () => {
 
   const sendNotification = async (userId: string, type: string, message: string, relatedEntityId: string = '') => {
     try {
-      const response = await fetch('/api/notifications/send', {
+      const response = await fetch(apiUrl('/api/notifications/send'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, type, message, relatedEntityId }),
@@ -830,10 +859,11 @@ const AppInner: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!currentUser || !currentSessionId) return;
+    const userId = documentIdOrNull(currentUser?.id);
+    if (!currentUser || !userId || !currentSessionId) return;
 
     const collectionName = userType === 'worker' ? 'workers' : 'users';
-    const userDocRef = doc(db, collectionName, currentUser.id);
+    const userDocRef = doc(db, collectionName, userId);
 
     const unsubscribe = onSnapshot(userDocRef, (snapshot) => {
       if (snapshot.exists()) {
@@ -845,8 +875,10 @@ const AppInner: React.FC = () => {
           return;
         }
 
-        // Sync profile data dynamically with local state and localStorage
-        const updatedUser = { ...data, id: snapshot.id } as any;
+        // Sync profile data dynamically with local state and localStorage.
+        // snapshot.id wins when the stored document body has no id.
+        const updatedUser = withDocumentId(data, snapshot.id) as (User | Worker) | null;
+        if (!updatedUser) return;
         setCurrentUser(prev => {
           if (!prev) return null;
           if (JSON.stringify(prev) !== JSON.stringify(updatedUser)) {
@@ -868,7 +900,7 @@ const AppInner: React.FC = () => {
     : 0;
 
   const unreadMessagesCount = currentUser
-    ? (messages || []).filter(m => m.receiverId === currentUser.id && !m.isRead && !m.id.startsWith('call-')).length
+    ? (messages || []).filter(m => m.receiverId === currentUser.id && !m.isRead && !(m.id || '').startsWith('call-')).length
     : 0;
 
   const prevUnreadCountRef = useRef(unreadNotificationsCount);
@@ -899,7 +931,7 @@ const AppInner: React.FC = () => {
 
       // Also trigger a browser system notification if permission is granted
       try {
-        if (Notification.permission === 'granted') {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           const latestNotif = (notifications || [])
             .filter(n => n.userId === currentUser?.id && !n.isRead)
             .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
@@ -918,7 +950,7 @@ const AppInner: React.FC = () => {
   }, [unreadNotificationsCount, notifications, currentUser]);
 
   useEffect(() => {
-    if (currentUser && messaging) {
+    if (currentUser && messaging && typeof Notification !== 'undefined') {
       const requestPermission = async () => {
         try {
           const permission = await Notification.requestPermission();
@@ -928,9 +960,11 @@ const AppInner: React.FC = () => {
             });
             if (token) {
               console.log('FCM Token:', token);
+              const userId = documentIdOrNull(currentUser.id);
+              if (!userId) return;
               // Update user/worker document with the token
               const collectionName = userType === 'worker' ? 'workers' : 'users';
-              const userRef = doc(db, collectionName, currentUser.id);
+              const userRef = doc(db, collectionName, userId);
               await setDoc(userRef, { fcmToken: token }, { merge: true });
             }
           }
@@ -975,8 +1009,10 @@ const AppInner: React.FC = () => {
     }
 
     try {
+      const userId = documentIdOrNull(currentUser.id);
+      if (!userId) return;
       const collectionName = userType === 'user' ? 'users' : 'workers';
-      await setDoc(doc(db, collectionName, currentUser.id), {
+      await setDoc(doc(db, collectionName, userId), {
         has_completed_onboarding: true
       }, { merge: true });
     } catch (error) {
@@ -996,8 +1032,10 @@ const AppInner: React.FC = () => {
     }
 
     try {
+      const userId = documentIdOrNull(currentUser.id);
+      if (!userId) return;
       const collectionName = userType === 'user' ? 'users' : 'workers';
-      await setDoc(doc(db, collectionName, currentUser.id), {
+      await setDoc(doc(db, collectionName, userId), {
         has_completed_menu_onboarding: true
       }, { merge: true });
     } catch (error) {
@@ -1018,7 +1056,9 @@ const AppInner: React.FC = () => {
         let user: User;
 
         if (userDoc.exists()) {
-          user = { ...userDoc.data(), id: uid } as User;
+          const loaded = withDocumentId(userDoc.data() as User, userDoc.id);
+          if (!loaded) throw new Error('User profile is missing an id');
+          user = loaded;
         } else {
           // Recreate user if missing
           const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
@@ -1036,6 +1076,7 @@ const AppInner: React.FC = () => {
             idNumber: '000-00-0000',
             phoneNumber: { code: '+1', number: '555-555-5555' },
             verificationStatus: 'approved',
+            country: DEFAULT_MARKET_COUNTRY,
             userType: isAdminEmail ? 'admin' : 'user',
           };
           await setDoc(userDocRef, user);
@@ -1073,7 +1114,9 @@ const AppInner: React.FC = () => {
         let worker: Worker;
 
         if (workerDoc.exists()) {
-          worker = { ...workerDoc.data(), id: uid } as Worker;
+          const loaded = withDocumentId(workerDoc.data() as Worker, workerDoc.id);
+          if (!loaded) throw new Error('Worker profile is missing an id');
+          worker = loaded;
         } else {
           // Recreate worker if missing
           worker = {
@@ -1085,7 +1128,7 @@ const AppInner: React.FC = () => {
             jobTypes: ['General Repairs'],
             location: '',
             regions: ['Downtown'],
-            avgJobCost: { amount: 100, currency: 'USD' },
+            avgJobCost: { amount: 100, currency: 'BOB' },
             bio: 'Restored service provider profile.',
             avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
             rating: 0,
@@ -1104,6 +1147,7 @@ const AppInner: React.FC = () => {
             idNumber: '000-00-0000',
             phoneNumber: { code: '+1', number: '555-555-5555' },
             verificationStatus: 'approved', // Auto-approve restored workers to avoid getting stuck
+            country: DEFAULT_MARKET_COUNTRY,
             userType: 'worker',
           };
           await setDoc(workerDocRef, worker);
@@ -1144,6 +1188,7 @@ const AppInner: React.FC = () => {
 
       if (type === 'user') {
         const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
+        const signupCountry = resolveSignupCountry(formData.country);
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
         const newUser: User = {
@@ -1160,6 +1205,7 @@ const AppInner: React.FC = () => {
           idNumber: formData.idNumber,
           phoneNumber: { code: formData.countryCode, number: formData.phoneNumber },
           verificationStatus: 'approved',
+          country: signupCountry,
           userType: isAdminEmail ? 'admin' : 'user',
           activeSessionId: newSessionId,
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
@@ -1171,6 +1217,7 @@ const AppInner: React.FC = () => {
         sendNotification(currentAdminId, 'new_registration', `New client signed up: ${newUser.name}.`, newUser.id);
         return null;
       } else if (type === 'worker') {
+        const signupCountry = resolveSignupCountry(formData.country);
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
         const newWorker: Worker = {
@@ -1182,7 +1229,7 @@ const AppInner: React.FC = () => {
           jobTypes: ['General Repairs'],
           location: '',
           regions: ['Downtown'],
-          avgJobCost: { amount: 100, currency: 'USD' },
+          avgJobCost: { amount: 100, currency: signupCountry === 'argentina' ? 'ARS' : 'BOB' },
           bio: t('newly registered service provider'),
           avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
           rating: 0,
@@ -1201,6 +1248,7 @@ const AppInner: React.FC = () => {
           idNumber: formData.idNumber,
           phoneNumber: { code: formData.countryCode, number: formData.phoneNumber },
           verificationStatus: 'pending',
+          country: signupCountry,
           userType: 'worker',
           activeSessionId: newSessionId,
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
@@ -1276,7 +1324,7 @@ const AppInner: React.FC = () => {
     try {
       const collectionName = 'service' in recoveryUser ? 'workers' : 'users';
       
-      const response = await fetch('/api/auth/reset-password', {
+      const response = await fetch(apiUrl('/api/auth/reset-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2120,7 +2168,7 @@ const AppInner: React.FC = () => {
         throw new Error(t('Not authenticated'));
       }
 
-      const response = await fetch('/api/admin/delete-user', {
+      const response = await fetch(apiUrl('/api/admin/delete-user'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2170,7 +2218,7 @@ const AppInner: React.FC = () => {
         throw new Error(t('Not authenticated'));
       }
 
-      const response = await fetch('/api/admin/delete-user', {
+      const response = await fetch(apiUrl('/api/admin/delete-user'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2558,7 +2606,7 @@ const AppInner: React.FC = () => {
         
         // Filter messages for this conversation, including legacy admin ID
         const conversationMessages = (messages || []).filter(m => {
-            if (m.id.startsWith('call-') || (m as any).status) return false;
+            if ((m.id || '').startsWith('call-') || (m as any).status) return false;
             const isMe = m.senderId === currentUser!.id || (userType === 'admin' && (m.senderId === currentAdminId || m.senderId === 'admin-1'));
             const isOther = m.receiverId === otherParticipant.id || (otherParticipant.id === currentAdminId && (m.receiverId === currentAdminId || m.receiverId === 'admin-1')) || (otherParticipant.id === 'admin-1' && (m.receiverId === currentAdminId || m.receiverId === 'admin-1'));
             
@@ -2593,13 +2641,13 @@ const AppInner: React.FC = () => {
         />
       }
       case 'CONVERSATIONS':
-          const userConversations = Array.from(new Set((messages || []).filter(m => !m.id.startsWith('call-') && (m.senderId === currentUser!.id || m.receiverId === currentUser!.id)).map(m => `conv_${[m.senderId, m.receiverId].sort().join('_')}`)));
+          const userConversations = Array.from(new Set((messages || []).filter(m => !(m.id || '').startsWith('call-') && (m.senderId === currentUser!.id || m.receiverId === currentUser!.id)).map(m => `conv_${[m.senderId, m.receiverId].sort().join('_')}`)));
           const allUsersAndWorkersForConvo = [...users, ...workers, {id: currentAdminId, name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}, {id: 'admin-1', name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}];
           const conversations: Conversation[] = userConversations.map(convId => {
              const participantIds = convId.replace('conv_', '').split('_');
              const participantA = allUsersAndWorkersForConvo.find(p => p.id === participantIds[0])! as User | Worker;
              const participantB = allUsersAndWorkersForConvo.find(p => p.id === participantIds[1])! as User | Worker;
-             const lastMessage = (messages || []).filter(m => !m.id.startsWith('call-') && ((m.senderId === participantA.id && m.receiverId === participantB.id) || (m.senderId === participantB.id && m.receiverId === participantA.id))).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+             const lastMessage = (messages || []).filter(m => !(m.id || '').startsWith('call-') && ((m.senderId === participantA?.id && m.receiverId === participantB?.id) || (m.senderId === participantB?.id && m.receiverId === participantA?.id))).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
              return { id: convId, participantA, participantB, lastMessage };
           }).filter(c => c.participantA && c.participantB && c.lastMessage);
 
@@ -2612,7 +2660,7 @@ const AppInner: React.FC = () => {
         />
       case 'ADMIN_DASHBOARD':
         const usersWithUpdatedData = users.map(u => {
-            const jobData = (jobRequests || []).filter(j => j.user.id === u.id);
+            const jobData = (jobRequests || []).filter(j => j.user?.id === u.id);
             const reviewsFromWorkers = jobData.map(j => j.workerReview).filter((r): r is Review => !!r);
             return { ...u, reviews: reviewsFromWorkers };
         });
@@ -2705,10 +2753,13 @@ const AppInner: React.FC = () => {
         />
       case 'MY_JOBS': {
         const phoneCode = (currentUser as any)?.phoneNumber?.code || '';
-        const userCountry: 'bolivia' | 'argentina' | undefined =
-          phoneCode === '+591' ? 'bolivia' :
-          phoneCode === '+54'  ? 'argentina' :
-          undefined;
+        const storedCountry = currentUser?.country;
+        // Prefer the saved country. Phone prefix is only a fallback for older
+        // accounts. Anyone else defaults to Bolivia, the launch market.
+        const userCountry: 'bolivia' | 'argentina' =
+          storedCountry === 'argentina' || (storedCountry !== 'bolivia' && phoneCode === '+54')
+            ? 'argentina'
+            : 'bolivia';
         return <MyJobsScreen
           jobRequests={(jobRequests || []).filter(j => j.user?.id === currentUser?.id || j.user?.id === auth.currentUser?.uid)}
           invoices={invoices}

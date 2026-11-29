@@ -5,6 +5,7 @@ import PlatformFeeLine from './PlatformFeeLine';
 import { Check, X, ChevronRight, Copy, Download, RefreshCw, ExternalLink } from 'lucide-react';
 import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { documentIdOrNull } from '../../utils/firestoreSafe';
 
 interface BoliviaPaymentModalProps {
   invoice: Invoice;
@@ -94,8 +95,9 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
 
   // Listen to Firestore for payment status update
   useEffect(() => {
-    if (step !== 'qr') return;
-    const invoiceRef = doc(db, 'invoices', invoice.id);
+    const invoiceId = documentIdOrNull(invoice?.id);
+    if (step !== 'qr' || !invoiceId) return;
+    const invoiceRef = doc(db, 'invoices', invoiceId);
     const unsub = onSnapshot(invoiceRef, (snap) => {
       const data = snap.data();
       if (data?.status === 'held' || data?.status === 'released' || data?.boliviaPaymentConfirmed) {
@@ -105,21 +107,15 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
       }
     });
     return () => unsub();
-  }, [step, invoice.id]);
+  }, [step, invoice?.id]);
 
   // Polling fallback — check every 8 seconds
   const startPolling = useCallback(async () => {
     setPolling(true);
     pollingRef.current = setInterval(async () => {
-      try {
-        // Mark invoice as pending manual verification in Firestore
-        const invoiceRef = doc(db, 'invoices', invoice.id);
-        // Snapshot is handled by onSnapshot above
-      } catch (e) {
-        console.error('Polling error', e);
-      }
+      // Snapshot is handled by onSnapshot above
     }, 8000);
-  }, [invoice.id]);
+  }, []);
 
   useEffect(() => {
     return () => { if (pollingRef.current) clearInterval(pollingRef.current); };
@@ -153,19 +149,27 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
 
   // Mark payment as pending in Firestore when user says they paid
   const handleMarkAsPaid = async () => {
+    const invoiceId = documentIdOrNull(invoice?.id);
+    const jobId = documentIdOrNull(invoice?.jobId);
+    if (!invoiceId) {
+      setStep('confirm');
+      return;
+    }
     try {
-      const invoiceRef = doc(db, 'invoices', invoice.id);
+      const invoiceRef = doc(db, 'invoices', invoiceId);
       await updateDoc(invoiceRef, {
         boliviaPaymentMethod: selectedMethod,
         boliviaPaymentReference: reference,
         boliviaPaymentPendingAt: new Date().toISOString(),
         boliviaPaymentStatus: 'pending_verification',
       });
-      const jobRef = doc(db, 'jobRequests', invoice.jobId);
-      await updateDoc(jobRef, {
-        boliviaPaymentPending: true,
-        boliviaPaymentMethod: selectedMethod,
-      });
+      if (jobId) {
+        const jobRef = doc(db, 'jobRequests', jobId);
+        await updateDoc(jobRef, {
+          boliviaPaymentPending: true,
+          boliviaPaymentMethod: selectedMethod,
+        });
+      }
     } catch (e) {
       console.error('Error marking as paid:', e);
     }
@@ -174,8 +178,10 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
 
   // Final confirmation — triggers the normal payment flow
   const handleFinalConfirm = async () => {
+    const invoiceId = documentIdOrNull(invoice?.id);
     try {
-      const invoiceRef = doc(db, 'invoices', invoice.id);
+      if (!invoiceId) throw new Error('Invoice id is missing');
+      const invoiceRef = doc(db, 'invoices', invoiceId);
       await updateDoc(invoiceRef, {
         status: 'held',
         paidAt: new Date().toISOString(),

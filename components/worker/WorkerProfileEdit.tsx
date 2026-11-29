@@ -1,10 +1,11 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useToast } from '../common/Toast';
 import { Worker, ServiceCategory, DayOfWeek, PaymentMethods } from '../../types';
-import { JOB_TYPE_OPTIONS, CURRENCIES } from '../../constants';
+import { JOB_TYPE_OPTIONS, CURRENCIES, ARGENTINA_ENABLED, inferMarketplaceCountry, marketplaceCountryOptions } from '../../constants';
 // FIX: The file 'components/shared/LoginScreen.tsx' was missing. It has been created with the 'useTranslations' hook.
 import { Language } from '../shared/LoginScreen';
 import MercadoPagoConnect from './MercadoPagoConnect';
+import { apiUrl } from '../../utils/api';
 
 // --- Types & Constants ---
 const DAYS_OF_WEEK: DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -95,7 +96,13 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [newRegion, setNewRegion] = useState('');
-  const [selectedCountry, setSelectedCountry] = useState<'argentina' | 'bolivia' | ''>((formData.country as any) || '');
+  const [selectedCountry, setSelectedCountry] = useState<'argentina' | 'bolivia'>(
+    inferMarketplaceCountry({
+      country: worker.country,
+      location: worker.location,
+      phoneCode: worker.phoneNumber?.code,
+    })
+  );
   const initialCity = useMemo(() => {
     if (!formData.location || formData.location === 'New City, NC') return '';
     const parts = formData.location.split(',');
@@ -108,7 +115,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
   useEffect(() => {
     setFormData(prev => ({
       ...prev,
-      country: selectedCountry || undefined,
+      country: selectedCountry,
       location: selectedCity && selectedCountry 
         ? `${selectedCity}, ${selectedCountry === 'argentina' ? 'Argentina' : 'Bolivia'}`
         : (selectedCountry ? (selectedCountry === 'argentina' ? 'Argentina' : 'Bolivia') : '')
@@ -221,7 +228,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
     }
 
     try {
-      const response = await fetch(`/api/mercadopago/auth-url?workerId=${worker.id}`);
+      const response = await fetch(apiUrl(`/api/mercadopago/auth-url?workerId=${worker.id}`));
       if (!response.ok) {
         throw new Error('Failed to get auth URL');
       }
@@ -380,12 +387,19 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
                       <select
                         value={selectedCountry}
-                        onChange={e => { setSelectedCountry(e.target.value as any); setSelectedCity(''); }}
+                        onChange={e => {
+                          const next = e.target.value as 'argentina' | 'bolivia';
+                          if (next === 'argentina' && !ARGENTINA_ENABLED) return;
+                          setSelectedCountry(next);
+                          setSelectedCity('');
+                        }}
                         className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500"
                       >
-                        <option value="">🌎 Seleccionar país</option>
-                        <option value="argentina">🇦🇷 Argentina</option>
-                        <option value="bolivia">🇧🇴 Bolivia</option>
+                        {marketplaceCountryOptions(selectedCountry).map(option => (
+                          <option key={option.value} value={option.value} disabled={option.disabled}>
+                            {option.label}
+                          </option>
+                        ))}
                       </select>
                       <select
                         value={selectedCity}
