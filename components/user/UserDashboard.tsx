@@ -120,6 +120,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
             if (worker.availabilityOverrides && worker.availabilityOverrides[dateString] !== undefined) {
                 return worker.availabilityOverrides[dateString] !== null;
             }
+            if (!worker.availability) return false;
             return worker.availability[dayOfWeek] !== null;
         };
 
@@ -128,7 +129,8 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
 
             // Filter workers by matching country
             if (currentUserCountry) {
-                const workerCountry = worker.country || (worker.avgJobCost.currency === 'BOB' ? 'bolivia' : worker.avgJobCost.currency === 'ARS' ? 'argentina' : 'other');
+                const currency = worker.avgJobCost?.currency;
+                const workerCountry = worker.country || (currency === 'BOB' ? 'bolivia' : currency === 'ARS' ? 'argentina' : 'other');
                 if (workerCountry !== currentUserCountry) return false;
             }
 
@@ -138,19 +140,20 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
             if (selectedCategory && worker.service !== selectedCategory) return false;
             if (filters.searchTerm) {
                 const term = filters.searchTerm.toLowerCase();
-                const matchesName = worker.name.toLowerCase().includes(term);
-                const matchesService = t(worker.service).toLowerCase().includes(term);
+                const matchesName = (worker.name || '').toLowerCase().includes(term);
+                const matchesService = t(worker.service || '').toLowerCase().includes(term);
                 const matchesJobTypes = (worker.jobTypes || []).some(jt => t(jt).toLowerCase().includes(term));
                 if (!matchesName && !matchesService && !matchesJobTypes) return false;
             }
-            if (filters.region && !worker.regions.includes(filters.region)) return false;
+            if (filters.region && !(worker.regions || []).includes(filters.region)) return false;
             if (filters.date) {
                 const filterDate = new Date(filters.date + 'T00:00:00');
                 if (!checkAvailability(worker, filterDate)) return false;
             }
             const priceMin = parseFloat(filters.priceMin) || 0;
             const priceMax = parseFloat(filters.priceMax) || Infinity;
-            if (worker.avgJobCost.amount < priceMin || worker.avgJobCost.amount > priceMax) return false;
+            const amount = worker.avgJobCost?.amount;
+            if (amount == null || amount < priceMin || amount > priceMax) return false;
             
             const reviewsMin = parseInt(filters.reviewsMin) || 0;
             const reviewsMax = parseInt(filters.reviewsMax) || Infinity;

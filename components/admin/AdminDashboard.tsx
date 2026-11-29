@@ -7,6 +7,7 @@ import AppAnalyticsDashboard from './AppAnalyticsDashboard';
 import { useToast } from '../common/Toast';
 import { useDialog } from '../common/Dialog';
 import { formatDistanceToNow } from '../../utils/time';
+import { apiUrl } from '../../utils/api';
 
 // --- HELPER FUNCTIONS for CSV Download ---
 const escapeCSVCell = (cell: any): string => {
@@ -187,7 +188,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
         }
 
         try {
-            const response = await fetch('/api/mercadopago/auth-url?isAdmin=true');
+            const response = await fetch(apiUrl('/api/mercadopago/auth-url?isAdmin=true'));
             if (!response.ok) {
                 throw new Error('Failed to get auth URL');
             }
@@ -226,7 +227,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
         })).sort((a, b) => b.count - a.count);
     }, [workers]);
 
-    const usersWithStats = useMemo(() => (users || []).map(user => ({ ...user, jobsRequested: (allJobs || []).filter(job => job.user.id === user.id).length })), [users, allJobs]);
+    const usersWithStats = useMemo(() => (users || []).map(user => ({ ...user, jobsRequested: (allJobs || []).filter(job => job.user?.id === user.id).length })), [users, allJobs]);
     const workersWithStats = useMemo(() => (workers || []).map(worker => {
         const completed = (allJobs || []).filter(j => j.workerId === worker.id && j.status === 'completed');
         return { ...worker, jobsCompleted: completed.length, totalEarnings: completed.reduce((sum, j) => sum + (j.finalPrice || 0), 0) };
@@ -254,13 +255,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             let comparison = 0;
             switch (key) {
                 case 'name':
-                    comparison = a.name.localeCompare(b.name);
+                    comparison = (a.name || '').localeCompare(b.name || '');
                     break;
                 case 'location':
-                    comparison = a.location.localeCompare(b.location);
+                    comparison = (a.location || '').localeCompare(b.location || '');
                     break;
                 case 'signupDate':
-                    comparison = a.signupDate.localeCompare(b.signupDate);
+                    comparison = (a.signupDate || '').localeCompare(b.signupDate || '');
                     break;
                 case 'jobsRequested':
                     comparison = a.jobsRequested - b.jobsRequested;
@@ -301,25 +302,25 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             let comparison = 0;
             switch(key) {
                 case 'name':
-                    comparison = a.name.localeCompare(b.name);
+                    comparison = (a.name || '').localeCompare(b.name || '');
                     break;
                 case 'service':
-                    comparison = a.service.localeCompare(b.service);
+                    comparison = (a.service || '').localeCompare(b.service || '');
                     break;
                 case 'location':
-                    comparison = a.location.localeCompare(b.location);
+                    comparison = (a.location || '').localeCompare(b.location || '');
                     break;
                 case 'signupDate':
-                    comparison = a.signupDate.localeCompare(b.signupDate);
+                    comparison = (a.signupDate || '').localeCompare(b.signupDate || '');
                     break;
                 case 'rating':
-                    comparison = a.rating - b.rating;
+                    comparison = (a.rating || 0) - (b.rating || 0);
                     break;
                 case 'jobsCompleted':
-                    comparison = a.jobsCompleted - b.jobsCompleted;
+                    comparison = (a.jobsCompleted || 0) - (b.jobsCompleted || 0);
                     break;
                 case 'totalEarnings':
-                    comparison = a.totalEarnings - b.totalEarnings;
+                    comparison = (a.totalEarnings || 0) - (b.totalEarnings || 0);
                     break;
             }
             
@@ -622,8 +623,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                             <tbody className="divide-y divide-slate-200">{filteredAndSortedWorkers.map(worker => <tr key={worker.id} onClick={() => onSelectWorker(worker)} className="hover:bg-slate-50 cursor-pointer">
                                 <td className="px-6 py-4 flex items-center space-x-3"><img className="w-10 h-10 rounded-full" src={worker.avatarUrl} alt={worker.name}/><div><p className="font-medium text-black">{worker.name}</p><p className="text-xs text-black">{worker.email}</p></div></td>
                                 <td className="px-6 py-4"><span className="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">{t(worker.service)}</span></td>
-                                <td className="px-6 py-4">{worker.location}</td><td className="px-6 py-4">{worker.rating.toFixed(1)} ★</td>
-                                <td className="px-6 py-4">{worker.jobsCompleted}</td><td className="px-6 py-4">${worker.totalEarnings.toFixed(2)}</td>
+                                <td className="px-6 py-4">{worker.location}</td><td className="px-6 py-4">{(worker.rating || 0).toFixed(1)} ★</td>
+                                <td className="px-6 py-4">{worker.jobsCompleted}</td><td className="px-6 py-4">${(worker.totalEarnings || 0).toFixed(2)}</td>
                                 <td className="px-6 py-4">{new Date(worker.signupDate).toLocaleDateString()}</td>
                                 <td className="px-6 py-4">
                                     <button 
@@ -675,7 +676,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                                         </div>
                                         <div className="flex justify-between bg-slate-50 p-2 rounded">
                                             <span className="text-black opacity-60">{t('rating')}</span>
-                                            <span className="font-bold text-black">{worker.rating.toFixed(1)} ★</span>
+                                            <span className="font-bold text-black">{(worker.rating || 0).toFixed(1)} ★</span>
                                         </div>
                                         <div className="flex justify-between bg-slate-50 p-2 rounded">
                                             <span className="text-black opacity-60">{t('jobs done')}</span>
@@ -683,7 +684,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                                         </div>
                                         <div className="col-span-2 flex justify-between bg-slate-50 p-2 rounded">
                                             <span className="text-black opacity-60">{t('earnings')}</span>
-                                            <span className="font-bold text-black">${worker.totalEarnings.toFixed(2)}</span>
+                                            <span className="font-bold text-black">${(worker.totalEarnings || 0).toFixed(2)}</span>
                                         </div>
                                     </div>
                                 </div>

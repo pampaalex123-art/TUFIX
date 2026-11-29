@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { JobRequest, Worker, User, Invoice } from '../../types';
 import { formatCurrency } from '../../constants';
 import { auth } from '../../firebase';
+import { apiUrl } from '../../utils/api';
 
 interface AdminPayoutPanelProps {
   jobs: JobRequest[];
@@ -32,7 +33,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
     setLoading(jobId + action);
     try {
       const idToken = await auth.currentUser?.getIdToken();
-      const response = await fetch('/api/admin/approve-payout', {
+      const response = await fetch(apiUrl('/api/admin/approve-payout'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

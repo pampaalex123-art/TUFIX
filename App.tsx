@@ -32,6 +32,7 @@ import ClientProfileForWorkerView from './components/new/ClientProfileForWorkerV
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
+import { apiUrl } from './utils/api';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
 import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, query, where, arrayUnion } from 'firebase/firestore';
@@ -721,7 +722,7 @@ const AppInner: React.FC = () => {
           
           if (!decodedToken.admin) {
             console.log('Admin claim missing for system admin. Syncing...');
-            const response = await fetch('/api/admin/promote', {
+            const response = await fetch(apiUrl('/api/admin/promote'), {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -801,7 +802,7 @@ const AppInner: React.FC = () => {
 
   const sendNotification = async (userId: string, type: string, message: string, relatedEntityId: string = '') => {
     try {
-      const response = await fetch('/api/notifications/send', {
+      const response = await fetch(apiUrl('/api/notifications/send'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, type, message, relatedEntityId }),
@@ -867,7 +868,7 @@ const AppInner: React.FC = () => {
     : 0;
 
   const unreadMessagesCount = currentUser
-    ? (messages || []).filter(m => m.receiverId === currentUser.id && !m.isRead && !m.id.startsWith('call-')).length
+    ? (messages || []).filter(m => m.receiverId === currentUser.id && !m.isRead && !(m.id || '').startsWith('call-')).length
     : 0;
 
   const prevUnreadCountRef = useRef(unreadNotificationsCount);
@@ -898,7 +899,7 @@ const AppInner: React.FC = () => {
 
       // Also trigger a browser system notification if permission is granted
       try {
-        if (Notification.permission === 'granted') {
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           const latestNotif = (notifications || [])
             .filter(n => n.userId === currentUser?.id && !n.isRead)
             .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
@@ -917,7 +918,7 @@ const AppInner: React.FC = () => {
   }, [unreadNotificationsCount, notifications, currentUser]);
 
   useEffect(() => {
-    if (currentUser && messaging) {
+    if (currentUser && messaging && typeof Notification !== 'undefined') {
       const requestPermission = async () => {
         try {
           const permission = await Notification.requestPermission();
@@ -1275,7 +1276,7 @@ const AppInner: React.FC = () => {
     try {
       const collectionName = 'service' in recoveryUser ? 'workers' : 'users';
       
-      const response = await fetch('/api/auth/reset-password', {
+      const response = await fetch(apiUrl('/api/auth/reset-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2116,7 +2117,7 @@ const AppInner: React.FC = () => {
         throw new Error(t('Not authenticated'));
       }
 
-      const response = await fetch('/api/admin/delete-user', {
+      const response = await fetch(apiUrl('/api/admin/delete-user'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2166,7 +2167,7 @@ const AppInner: React.FC = () => {
         throw new Error(t('Not authenticated'));
       }
 
-      const response = await fetch('/api/admin/delete-user', {
+      const response = await fetch(apiUrl('/api/admin/delete-user'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2554,7 +2555,7 @@ const AppInner: React.FC = () => {
         
         // Filter messages for this conversation, including legacy admin ID
         const conversationMessages = (messages || []).filter(m => {
-            if (m.id.startsWith('call-') || (m as any).status) return false;
+            if ((m.id || '').startsWith('call-') || (m as any).status) return false;
             const isMe = m.senderId === currentUser!.id || (userType === 'admin' && (m.senderId === currentAdminId || m.senderId === 'admin-1'));
             const isOther = m.receiverId === otherParticipant.id || (otherParticipant.id === currentAdminId && (m.receiverId === currentAdminId || m.receiverId === 'admin-1')) || (otherParticipant.id === 'admin-1' && (m.receiverId === currentAdminId || m.receiverId === 'admin-1'));
             
@@ -2589,13 +2590,13 @@ const AppInner: React.FC = () => {
         />
       }
       case 'CONVERSATIONS':
-          const userConversations = Array.from(new Set((messages || []).filter(m => !m.id.startsWith('call-') && (m.senderId === currentUser!.id || m.receiverId === currentUser!.id)).map(m => `conv_${[m.senderId, m.receiverId].sort().join('_')}`)));
+          const userConversations = Array.from(new Set((messages || []).filter(m => !(m.id || '').startsWith('call-') && (m.senderId === currentUser!.id || m.receiverId === currentUser!.id)).map(m => `conv_${[m.senderId, m.receiverId].sort().join('_')}`)));
           const allUsersAndWorkersForConvo = [...users, ...workers, {id: currentAdminId, name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}, {id: 'admin-1', name: 'TUFIX Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}];
           const conversations: Conversation[] = userConversations.map(convId => {
              const participantIds = convId.replace('conv_', '').split('_');
              const participantA = allUsersAndWorkersForConvo.find(p => p.id === participantIds[0])! as User | Worker;
              const participantB = allUsersAndWorkersForConvo.find(p => p.id === participantIds[1])! as User | Worker;
-             const lastMessage = (messages || []).filter(m => !m.id.startsWith('call-') && ((m.senderId === participantA.id && m.receiverId === participantB.id) || (m.senderId === participantB.id && m.receiverId === participantA.id))).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
+             const lastMessage = (messages || []).filter(m => !(m.id || '').startsWith('call-') && ((m.senderId === participantA?.id && m.receiverId === participantB?.id) || (m.senderId === participantB?.id && m.receiverId === participantA?.id))).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0];
              return { id: convId, participantA, participantB, lastMessage };
           }).filter(c => c.participantA && c.participantB && c.lastMessage);
 
@@ -2608,7 +2609,7 @@ const AppInner: React.FC = () => {
         />
       case 'ADMIN_DASHBOARD':
         const usersWithUpdatedData = users.map(u => {
-            const jobData = (jobRequests || []).filter(j => j.user.id === u.id);
+            const jobData = (jobRequests || []).filter(j => j.user?.id === u.id);
             const reviewsFromWorkers = jobData.map(j => j.workerReview).filter((r): r is Review => !!r);
             return { ...u, reviews: reviewsFromWorkers };
         });

@@ -5,6 +5,7 @@ import { JOB_TYPE_OPTIONS, CURRENCIES } from '../../constants';
 // FIX: The file 'components/shared/LoginScreen.tsx' was missing. It has been created with the 'useTranslations' hook.
 import { Language } from '../shared/LoginScreen';
 import MercadoPagoConnect from './MercadoPagoConnect';
+import { apiUrl } from '../../utils/api';
 
 // --- Types & Constants ---
 const DAYS_OF_WEEK: DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -221,7 +222,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
     }
 
     try {
-      const response = await fetch(`/api/mercadopago/auth-url?workerId=${worker.id}`);
+      const response = await fetch(apiUrl(`/api/mercadopago/auth-url?workerId=${worker.id}`));
       if (!response.ok) {
         throw new Error('Failed to get auth URL');
       }
