@@ -1,7 +1,8 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, initializeAuth, indexedDBLocalPersistence } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import { getMessaging } from 'firebase/messaging';
+import { getMessaging, Messaging } from 'firebase/messaging';
+import { Capacitor } from '@capacitor/core';
 import firebaseConfigJson from './firebase-applet-config.json';
 
 // Use the config directly from the JSON file
@@ -15,7 +16,19 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+
+// Capacitor's Android WebView must not load the popup/redirect resolver.
+// getAuth() installs that resolver and proactively opens the auth iframe on mobile.
+function createAuth() {
+  if (Capacitor.isNativePlatform()) {
+    return initializeAuth(app, {
+      persistence: indexedDBLocalPersistence,
+    });
+  }
+  return getAuth(app);
+}
+
+export const auth = createAuth();
 
 // Initialize Firestore with the named database and fallback to (default) if needed
 let dbInstance;
@@ -37,7 +50,24 @@ export const db = dbInstance;
 import { getStorage } from 'firebase/storage';
 export const storage = getStorage(app);
 
-export const messaging = typeof window !== 'undefined' ? getMessaging(app) : null;
+function canUseWebMessaging(): boolean {
+  return typeof window !== 'undefined'
+    && typeof navigator.serviceWorker?.addEventListener === 'function'
+    && 'PushManager' in window
+    && 'Notification' in window;
+}
+
+function createMessaging(): Messaging | null {
+  if (!canUseWebMessaging()) return null;
+  try {
+    return getMessaging(app);
+  } catch (error) {
+    console.warn('Firebase messaging is unavailable in this WebView:', error);
+    return null;
+  }
+}
+
+export const messaging = createMessaging();
 
 // Validate connection to Firestore
 async function testConnection() {

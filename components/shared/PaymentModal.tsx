@@ -4,6 +4,7 @@ import { formatCurrency } from '../../constants';
 import { QrCode, Check, ChevronRight, X, CreditCard, MapPin } from 'lucide-react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
+import { apiUrl } from '../../utils/api';
 
 interface PaymentModalProps {
   invoice: Invoice;
@@ -76,7 +77,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
 
   const handleStripePayment = async () => {
     try {
-      const response = await fetch('/api/stripe/create-session', {
+      const response = await fetch(apiUrl('/api/stripe/create-session'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -101,7 +102,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
 
   const handleMercadoPagoPayment = async () => {
     try {
-      const response = await fetch('/api/mercadopago/create-preference', {
+      const response = await fetch(apiUrl('/api/mercadopago/create-preference'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

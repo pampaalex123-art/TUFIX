@@ -151,7 +151,7 @@ const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ worker, jobRequests, 
             {jobsToShow.map((request: JobRequest) => {
               const requestDate = new Date(`${request.date}T00:00:00`);
               const dayOfWeek = getDayOfWeekForDate(requestDate);
-              const isAvailable = !!worker.availability[dayOfWeek];
+              const isAvailable = !!worker.availability?.[dayOfWeek];
               const invoice = invoiceMap.get(request.id);
               const isDisputeActive = !!request.disputeId;
 
@@ -159,16 +159,16 @@ const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ worker, jobRequests, 
                 <div key={request.id} className="bg-white border border-slate-200 rounded-xl shadow-sm p-6 hover:border-purple-200 transition-colors">
                   <div className="flex flex-col md:flex-row justify-between">
                     <div className="flex items-start space-x-4">
-                      <img src={request.user.avatarUrl} alt={request.user.name} className="w-16 h-16 rounded-full object-cover"/>
+                      <img src={request.user?.avatarUrl || ''} alt={request.user?.name || ''} className="w-16 h-16 rounded-full object-cover"/>
                       <div>
                         <div className="flex items-center space-x-3 flex-wrap">
-                          <p className="text-lg font-bold text-black">{request.user.name}</p>
+                          <p className="text-lg font-bold text-black">{request.user?.name || ''}</p>
                           {request.status === 'pending' && <span className="text-xs bg-yellow-100 text-yellow-800 font-medium px-2.5 py-0.5 rounded-full">{t('new_status')}</span>}
                           {request.status === 'accepted' && <span className="text-xs bg-green-100 text-green-800 font-medium px-2.5 py-0.5 rounded-full">{t('accepted_status')}</span>}
                           {request.status === 'completed' && <span className="text-xs bg-blue-100 text-blue-800 font-medium px-2.5 py-0.5 rounded-full">{t('completed_status')}</span>}
                            {isDisputeActive && <span className="text-xs bg-red-100 text-red-800 font-medium px-2.5 py-0.5 rounded-full">{t('disputed_status')}</span>}
                         </div>
-                        <p className="text-sm text-black mt-1">{request.user.location} &bull; {t('requested_on', { date: formatDate(request.date) })}</p>
+                        <p className="text-sm text-black mt-1">{request.user?.location || ''} &bull; {t('requested_on', { date: formatDate(request.date) })}</p>
                         
                         <div className="mt-2">
                           {isAvailable ? (
