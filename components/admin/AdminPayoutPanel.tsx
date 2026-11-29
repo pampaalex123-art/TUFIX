@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { JobRequest, Worker, User, Invoice } from '../../types';
-import { formatCurrency } from '../../constants';
+import { LAUNCH_PROMO_WAIVE_PLATFORM_FEE, formatCurrency, splitPayout } from '../../constants';
 import { auth } from '../../firebase';
+import { WaivedFeeAmount } from '../shared/PlatformFeeLine';
 import { apiUrl } from '../../utils/api';
 
 interface AdminPayoutPanelProps {
@@ -63,8 +64,10 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
   const JobCard = ({ job, showActions }: { job: JobRequest; showActions: boolean }) => {
     const worker = getWorker(job.workerId);
     const invoice = getInvoice(job);
-    const workerAmount = invoice ? Math.round(invoice.total * 0.9 * 100) / 100 : 0;
-    const tufixFee = invoice ? Math.round(invoice.total * 0.1 * 100) / 100 : 0;
+    const split = invoice ? splitPayout(invoice.total) : { workerAmount: 0, tufixFee: 0 };
+    const workerAmount = split.workerAmount;
+    const tufixFee = split.tufixFee;
+    const standardTufixFee = invoice ? Math.round(invoice.total * 0.1 * 100) / 100 : 0;
 
     return (
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
@@ -106,12 +109,26 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
         {invoice && (
           <div className="bg-gray-50 rounded-xl p-3 flex justify-between text-sm">
             <div>
-              <p className="text-gray-400 text-xs">Worker recibe (90%)</p>
+              <p className="text-gray-400 text-xs">{LAUNCH_PROMO_WAIVE_PLATFORM_FEE ? 'Worker recibe (100%)' : 'Worker recibe (90%)'}</p>
               <p className="font-bold text-green-600">{formatCurrency(workerAmount, invoice.currency)}</p>
             </div>
             <div className="text-right">
               <p className="text-gray-400 text-xs">TUFIX fee (10%)</p>
-              <p className="font-bold text-purple-600">{formatCurrency(tufixFee, invoice.currency)}</p>
+              {LAUNCH_PROMO_WAIVE_PLATFORM_FEE ? (
+                <WaivedFeeAmount
+                  currency={invoice.currency}
+                  standardFee={standardTufixFee}
+                  t={t}
+                  showNote
+                />
+              ) : (
+                <p className="font-bold text-purple-600">{formatCurrency(tufixFee, invoice.currency)}</p>
+              )}
+              {invoice.platformFee > 0 && (
+                <p className="text-[11px] text-gray-500 mt-1">
+                  Comisión original en la factura: {formatCurrency(invoice.platformFee, invoice.currency)}
+                </p>
+              )}
             </div>
           </div>
         )}

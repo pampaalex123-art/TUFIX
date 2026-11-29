@@ -3,6 +3,7 @@
 import React from 'react';
 import { Invoice, UserType } from '../../types';
 import { formatCurrency } from '../../constants';
+import PlatformFeeLine from './PlatformFeeLine';
 
 interface InvoiceCardProps {
   invoice: Invoice;
@@ -54,10 +55,13 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, userType, onPay, onV
                 <span className="text-black">{t('subtotal')}</span>
                 <span className="text-black">{formatCurrency(invoice.subtotal, invoice.currency)}</span>
             </div>
-             <div className="flex justify-between">
-                <span className="text-black">{t('platform fee')}</span>
-                <span className="text-black">{formatCurrency(invoice.platformFee, invoice.currency)}</span>
-            </div>
+            <PlatformFeeLine
+                subtotal={invoice.subtotal}
+                platformFee={invoice.platformFee}
+                currency={invoice.currency}
+                t={t}
+                showNote
+            />
         </div>
         <div className="flex justify-between items-center font-bold mt-2 pt-2 border-t">
             <span className="text-black">{t('total amount')}</span>

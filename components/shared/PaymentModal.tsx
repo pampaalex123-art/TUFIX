@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Invoice } from '../../types';
 import { formatCurrency } from '../../constants';
+import PlatformFeeLine from './PlatformFeeLine';
 import { QrCode, Check, ChevronRight, X, CreditCard, MapPin } from 'lucide-react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
@@ -178,6 +179,26 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+
+          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3 space-y-2 text-sm">
+            <div className="flex justify-between text-gray-600">
+              <span>{t('subtotal')}</span>
+              <span>{formatCurrency(invoice.subtotal, invoice.currency)}</span>
+            </div>
+            <PlatformFeeLine
+              subtotal={invoice.subtotal}
+              platformFee={invoice.platformFee}
+              currency={invoice.currency}
+              t={t}
+              showNote
+              labelClassName="text-gray-600"
+              amountClassName="text-gray-900"
+            />
+            <div className="flex justify-between font-bold text-gray-900 pt-1 border-t border-gray-200">
+              <span>{t('total amount')}</span>
+              <span>{formatCurrency(invoice.total, invoice.currency)}</span>
+            </div>
+          </div>
 
           {/* Location — simple text field, no map */}
           <div>

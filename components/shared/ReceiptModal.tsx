@@ -3,6 +3,7 @@
 import React from 'react';
 import { Invoice } from '../../types';
 import { formatCurrency } from '../../constants';
+import PlatformFeeLine from './PlatformFeeLine';
 
 interface ReceiptModalProps {
   invoice: Invoice;
@@ -61,10 +62,13 @@ const ReceiptModal: React.FC<ReceiptModalProps> = ({ invoice, clientName, worker
                     <span className="text-black">{t('subtotal')}</span>
                     <span className="text-black">{formatCurrency(invoice.subtotal, invoice.currency)}</span>
                 </div>
-                <div className="flex justify-between">
-                    <span className="text-black">{t('platform fee')}</span>
-                    <span className="text-black">{formatCurrency(invoice.platformFee, invoice.currency)}</span>
-                </div>
+                <PlatformFeeLine
+                    subtotal={invoice.subtotal}
+                    platformFee={invoice.platformFee}
+                    currency={invoice.currency}
+                    t={t}
+                    showNote
+                />
             </div>
             <div className="mt-2 flex justify-between items-center font-bold">
                  <span className="text-black">{t('total paid')}</span>

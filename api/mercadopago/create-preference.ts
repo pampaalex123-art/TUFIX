@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { MercadoPagoConfig, Preference } from 'mercadopago';
+import { marketplaceFee } from '../../utils/platformFee';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Enable CORS
@@ -38,7 +39,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       (sum: number, item: any) => sum + Number(item.unit_price) * Number(item.quantity),
       0
     );
-    const marketplaceFee = Math.round(totalAmount * 0.1 * 100) / 100;
+    // 10% marketplace cut, or 0 while the launch promo is on.
+    const tufixMarketplaceFee = marketplaceFee(totalAmount);
 
     const body: any = {
       items: items.map((item: any) => ({
@@ -62,10 +64,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const result = await preference.create({ body }) as any;
 
+    // marketplace_fee is 0 during the launch promo and the standard 10% when it is off.
+    // It is reported on the response and is not added to the Mercado Pago preference,
+    // which previously did not send a marketplace cut.
+
     return res.status(200).json({
       id: result.id,
       init_point: result.init_point,
       mobile_init_point: result.mobile_init_point,
+      marketplace_fee: tufixMarketplaceFee,
     });
 
   } catch (error: any) {

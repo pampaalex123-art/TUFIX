@@ -51,6 +51,7 @@ import MenuOnboardingTour from './components/shared/MenuOnboardingTour';
 import { addWorkerToSpreadsheet, updateSpreadsheetVerificationStatus } from './services/spreadsheetService';
 import { ToastProvider, useToast } from './components/common/Toast';
 import { DialogProvider, useDialog } from './components/common/Dialog';
+import { calculateInvoiceTotals } from './utils/platformFee';
 
 const DUMMY_USERS: User[] = [];
 
@@ -1890,12 +1891,15 @@ const AppInner: React.FC = () => {
     const worker = currentUser as Worker;
     if (!job || !worker) return;
     
+    const priced = calculateInvoiceTotals(invoiceData.subtotal);
     const newInvoice: Invoice = {
         id: `inv-${Date.now()}`,
         jobId: job.id,
         workerId: auth.currentUser?.uid || worker.id,
         userId: job.user.id,
         ...invoiceData,
+        platformFee: priced.platformFee,
+        total: priced.total,
         currency: worker.avgJobCost.currency,
         status: 'pending',
         createdAt: new Date().toISOString(),

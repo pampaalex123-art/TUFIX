@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { JobRequest, Worker, InvoiceLineItem } from '../../types';
-import { formatCurrency } from '../../constants';
+import { calculateInvoiceTotals, formatCurrency } from '../../constants';
+import PlatformFeeLine from '../shared/PlatformFeeLine';
 
 interface CreateJobInvoiceProps {
   job: JobRequest;
@@ -16,7 +17,6 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
     const [paymentType, setPaymentType] = useState<'one_time' | 'monthly'>('one_time');
     const [billingDay, setBillingDay] = useState(new Date().getDate());
     const currency = worker.avgJobCost.currency;
-    const platformFeeRate = 0.10;
 
     const handleItemChange = (index: number, field: keyof InvoiceLineItem, value: string) => {
         const newItems = [...items];
@@ -38,8 +38,8 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
     };
 
     const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
-    const platformFee = subtotal * platformFeeRate;
-    const total = subtotal + platformFee;
+    // 10% stays in calculateInvoiceTotals; the launch promo resolves it to 0.
+    const { platformFee, total } = calculateInvoiceTotals(subtotal);
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -109,9 +109,14 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
                 <span>{t('subtotal')}</span>
                 <span>{formatCurrency(subtotal, currency)}</span>
             </div>
-             <div className="flex justify-between items-center text-black opacity-80">
-                <span>{t('platform fee')}</span>
-                <span>{formatCurrency(platformFee, currency)}</span>
+            <div className="text-black opacity-80">
+                <PlatformFeeLine
+                    subtotal={subtotal}
+                    platformFee={platformFee}
+                    currency={currency}
+                    t={t}
+                    showNote
+                />
             </div>
              <div className="flex justify-between items-center text-xl font-bold text-black pt-2 border-t border-slate-200 mt-2">
                 <span>{t('total amount')}</span>
