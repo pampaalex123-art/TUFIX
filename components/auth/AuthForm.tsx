@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { UserType } from '../../types';
-import { COUNTRY_CODES } from '../../constants';
+import { ARGENTINA_ENABLED, COUNTRY_CODES, DEFAULT_MARKET_COUNTRY, marketplaceCountryOptions } from '../../constants';
 import TermsModal from '../shared/TermsModal';
 
 interface AuthFormProps {
@@ -22,9 +22,9 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
     email: '',
     password: '',
     confirmPassword: '',
-    country: 'bolivia' as 'argentina' | 'bolivia',
+    country: DEFAULT_MARKET_COUNTRY,
     idNumber: '',
-    countryCode: '+1',
+    countryCode: '+591',
     phoneNumber: '',
 
   });
@@ -52,6 +52,9 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setError('');
+    if (e.target.name === 'country' && e.target.value === 'argentina' && !ARGENTINA_ENABLED) {
+      return;
+    }
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
@@ -228,29 +231,32 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
                 <input type="text" name="idNumber" id="idNumber" placeholder={t('id_number')} value={formData.idNumber} onChange={handleChange} required className={inputStyles} />
             </div>
             <div className="flex space-x-2">
-                <div>
+                <div className="shrink-0">
                     <label htmlFor="countryCode" className="sr-only">{t('country_code')}</label>
                     <select name="countryCode" id="countryCode" value={formData.countryCode} onChange={handleChange} className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-black placeholder-slate-400 focus:ring-2 focus:ring-purple-500 focus:border-purple-500 focus:bg-white transition h-full">
                         {COUNTRY_CODES.map(c => <option key={c.code} value={c.code} className="bg-white text-black">{c.name} ({c.code})</option>)}
                     </select>
                 </div>
-                <div className="flex-grow">
+                <div className="flex-grow min-w-0">
                     <label htmlFor="phoneNumber" className="sr-only">{t('phone_number')}</label>
                     <input type="tel" name="phoneNumber" id="phoneNumber" placeholder={t('phone_number')} value={formData.phoneNumber} onChange={handleChange} required className={inputStyles} />
                 </div>
-                <div>
-                  <label htmlFor="country" className="sr-only">País</label>
-                  <select
-                    name="country"
-                    id="country"
-                    value={formData.country}
-                    onChange={handleChange}
-                    className={inputStyles}
-                  >
-                    <option value="bolivia">🇧🇴 Bolivia</option>
-                    <option value="argentina">🇦🇷 Argentina</option>
-                  </select>
-                </div>
+            </div>
+            <div>
+              <label htmlFor="country" className="block text-sm font-medium text-slate-600 mb-1">País</label>
+              <select
+                name="country"
+                id="country"
+                value={formData.country}
+                onChange={handleChange}
+                className={inputStyles}
+              >
+                {marketplaceCountryOptions(formData.country).map(option => (
+                  <option key={option.value} value={option.value} disabled={option.disabled}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
           </>

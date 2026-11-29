@@ -382,6 +382,77 @@ export const COUNTRY_CODES = [
     { name: 'VEN', code: '+58' },
 ];
 
+export type MarketplaceCountry = 'argentina' | 'bolivia';
+
+function readOptionalEnvFlag(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (normalized === '') return undefined;
+  if (normalized === 'true' || normalized === '1') return true;
+  if (normalized === 'false' || normalized === '0') return false;
+  return undefined;
+}
+
+/**
+ * Bolivia is the launch market. Argentina's cities, payments, and types stay
+ * in the codebase; user-facing country menus hide Argentina while this is false.
+ *
+ * Restore Argentina by changing the fallback below from `false` to `true`,
+ * or set VITE_ARGENTINA_ENABLED=true (an explicit env value overrides the fallback).
+ */
+export const ARGENTINA_ENABLED: boolean =
+  readOptionalEnvFlag(import.meta.env?.VITE_ARGENTINA_ENABLED) ?? false;
+
+export const DEFAULT_MARKET_COUNTRY: MarketplaceCountry = 'bolivia';
+
+/**
+ * Country to show in an editor when the record may predate the country field.
+ * An existing Argentina signal (saved country, location text, or +54) is kept
+ * so the form does not silently rewrite that account to Bolivia.
+ */
+export function inferMarketplaceCountry(record: {
+  country?: string | null;
+  location?: string | null;
+  phoneCode?: string | null;
+}): MarketplaceCountry {
+  if (record.country === 'argentina' || record.country === 'bolivia') return record.country;
+  if (record.location && /argentina/i.test(record.location)) return 'argentina';
+  if (record.phoneCode === '+54') return 'argentina';
+  return DEFAULT_MARKET_COUNTRY;
+}
+
+/** Country stored at signup. Argentina is accepted only while the flag is on. */
+export function resolveSignupCountry(requested: unknown): MarketplaceCountry {
+  if (requested === 'argentina' && ARGENTINA_ENABLED) return 'argentina';
+  if (requested === 'bolivia') return 'bolivia';
+  return DEFAULT_MARKET_COUNTRY;
+}
+
+/**
+ * Options for user-facing country menus.
+ * When the flag is off, Argentina is omitted unless this record is already
+ * Argentina — in that case the option stays visible but disabled so opening
+ * the editor does not wipe the stored country.
+ */
+export function marketplaceCountryOptions(current?: string | null): Array<{
+  value: MarketplaceCountry;
+  label: string;
+  disabled: boolean;
+}> {
+  const options: Array<{ value: MarketplaceCountry; label: string; disabled: boolean }> = [
+    { value: 'bolivia', label: '🇧🇴 Bolivia', disabled: false },
+  ];
+  if (ARGENTINA_ENABLED || current === 'argentina') {
+    options.push({
+      value: 'argentina',
+      label: '🇦🇷 Argentina',
+      disabled: !ARGENTINA_ENABLED,
+    });
+  }
+  return options;
+}
+
 export const formatCurrency = (amount: number, currency: string) => {
   try {
     // Use 'symbol' for known currencies, fallback to 'code'

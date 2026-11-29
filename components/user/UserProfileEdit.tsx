@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { User } from '../../types';
+import { ARGENTINA_ENABLED, inferMarketplaceCountry, marketplaceCountryOptions, MarketplaceCountry } from '../../constants';
 
 import { useToast } from '../common/Toast';
 
@@ -12,7 +13,14 @@ interface UserProfileEditProps {
 
 const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack, t }) => {
   const { showLoading, resolveToast } = useToast();
-  const [formData, setFormData] = useState<User>(user);
+  const [formData, setFormData] = useState<User>({
+    ...user,
+    country: inferMarketplaceCountry({
+      country: user.country,
+      location: user.location,
+      phoneCode: user.phoneNumber?.code,
+    }),
+  });
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const initialCity = React.useMemo(() => {
@@ -32,6 +40,11 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
+    if (name === 'country') {
+      if (value === 'argentina' && !ARGENTINA_ENABLED) return;
+      setFormData(prev => ({ ...prev, country: value as MarketplaceCountry }));
+      return;
+    }
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
@@ -104,8 +117,11 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
                 onChange={handleChange}
                 className={inputStyles}
               >
-                <option value="bolivia">🇧🇴 Bolivia</option>
-                <option value="argentina">🇦🇷 Argentina</option>
+                {marketplaceCountryOptions(formData.country).map(option => (
+                  <option key={option.value} value={option.value} disabled={option.disabled}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </div>
 

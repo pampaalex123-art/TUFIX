@@ -37,6 +37,7 @@ import { getToken, onMessage } from 'firebase/messaging';
 import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, query, where, arrayUnion } from 'firebase/firestore';
 import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates, CallSession } from './types';
+import { DEFAULT_MARKET_COUNTRY, resolveSignupCountry } from './constants';
 import AiSupportBubble from './components/shared/AiSupportBubble';
 import { Content } from '@google/genai';
 import WorkerVerificationScreen from './components/worker/WorkerVerificationScreen';
@@ -1035,6 +1036,7 @@ const AppInner: React.FC = () => {
             idNumber: '000-00-0000',
             phoneNumber: { code: '+1', number: '555-555-5555' },
             verificationStatus: 'approved',
+            country: DEFAULT_MARKET_COUNTRY,
             userType: isAdminEmail ? 'admin' : 'user',
           };
           await setDoc(userDocRef, user);
@@ -1084,7 +1086,7 @@ const AppInner: React.FC = () => {
             jobTypes: ['General Repairs'],
             location: '',
             regions: ['Downtown'],
-            avgJobCost: { amount: 100, currency: 'USD' },
+            avgJobCost: { amount: 100, currency: 'BOB' },
             bio: 'Restored service provider profile.',
             avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
             rating: 0,
@@ -1103,6 +1105,7 @@ const AppInner: React.FC = () => {
             idNumber: '000-00-0000',
             phoneNumber: { code: '+1', number: '555-555-5555' },
             verificationStatus: 'approved', // Auto-approve restored workers to avoid getting stuck
+            country: DEFAULT_MARKET_COUNTRY,
             userType: 'worker',
           };
           await setDoc(workerDocRef, worker);
@@ -1143,6 +1146,7 @@ const AppInner: React.FC = () => {
 
       if (type === 'user') {
         const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
+        const signupCountry = resolveSignupCountry(formData.country);
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
         const newUser: User = {
@@ -1159,6 +1163,7 @@ const AppInner: React.FC = () => {
           idNumber: formData.idNumber,
           phoneNumber: { code: formData.countryCode, number: formData.phoneNumber },
           verificationStatus: 'approved',
+          country: signupCountry,
           userType: isAdminEmail ? 'admin' : 'user',
           activeSessionId: newSessionId,
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
@@ -1170,6 +1175,7 @@ const AppInner: React.FC = () => {
         sendNotification(currentAdminId, 'new_registration', `New client signed up: ${newUser.name}.`, newUser.id);
         return null;
       } else if (type === 'worker') {
+        const signupCountry = resolveSignupCountry(formData.country);
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
         const newWorker: Worker = {
@@ -1181,7 +1187,7 @@ const AppInner: React.FC = () => {
           jobTypes: ['General Repairs'],
           location: '',
           regions: ['Downtown'],
-          avgJobCost: { amount: 100, currency: 'USD' },
+          avgJobCost: { amount: 100, currency: signupCountry === 'argentina' ? 'ARS' : 'BOB' },
           bio: t('newly registered service provider'),
           avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
           rating: 0,
@@ -1200,6 +1206,7 @@ const AppInner: React.FC = () => {
           idNumber: formData.idNumber,
           phoneNumber: { code: formData.countryCode, number: formData.phoneNumber },
           verificationStatus: 'pending',
+          country: signupCountry,
           userType: 'worker',
           activeSessionId: newSessionId,
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
@@ -2701,10 +2708,13 @@ const AppInner: React.FC = () => {
         />
       case 'MY_JOBS': {
         const phoneCode = (currentUser as any)?.phoneNumber?.code || '';
-        const userCountry: 'bolivia' | 'argentina' | undefined =
-          phoneCode === '+591' ? 'bolivia' :
-          phoneCode === '+54'  ? 'argentina' :
-          undefined;
+        const storedCountry = currentUser?.country;
+        // Prefer the saved country. Phone prefix is only a fallback for older
+        // accounts. Anyone else defaults to Bolivia, the launch market.
+        const userCountry: 'bolivia' | 'argentina' =
+          storedCountry === 'argentina' || (storedCountry !== 'bolivia' && phoneCode === '+54')
+            ? 'argentina'
+            : 'bolivia';
         return <MyJobsScreen
           jobRequests={(jobRequests || []).filter(j => j.user?.id === currentUser?.id || j.user?.id === auth.currentUser?.uid)}
           invoices={invoices}
