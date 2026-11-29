@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '../firebase';
-import { collection, onSnapshot, doc, setDoc, deleteDoc, writeBatch, query, where, or } from 'firebase/firestore';
+import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
+import { buildFilteredQuery, documentIdOrNull } from '../utils/firestoreSafe';
 
 enum OperationType {
   CREATE = 'create',
@@ -83,32 +84,16 @@ export function useFirestoreCollection<T extends { id: string }>(
       return;
     }
 
-    console.log(`Starting listener for ${collectionName} (User: ${user.uid})`);
-    
-    let q: any = collection(db, collectionName);
-    // If a filter is provided, use it to avoid permission errors on broad queries
-    if (filterField && filterValue) {
-      if (Array.isArray(filterField)) {
-        if (queryType === 'or') {
-          console.log(`Applying OR filter on ${collectionName}`);
-          const wheres = filterField.map((field, idx) => {
-            const val = Array.isArray(filterValue) ? filterValue[idx] : filterValue;
-            return where(field, '==', val);
-          });
-          q = query(q, or(...wheres));
-        } else {
-          console.log(`Applying AND filter on ${collectionName}`);
-          const wheres = filterField.map((field, idx) => {
-            const val = Array.isArray(filterValue) ? filterValue[idx] : filterValue;
-            return where(field, '==', val);
-          });
-          q = query(q, ...wheres);
-        }
-      } else {
-        console.log(`Applying filter: ${filterField} == ${filterValue}`);
-        q = query(q, where(filterField, '==', filterValue));
-      }
+    // A filter whose value is not ready (undefined id, empty `in` list, etc.)
+    // returns null. Do not fall through to an unfiltered query, and never call where() with undefined.
+    const q = buildFilteredQuery(collection(db, collectionName), filterField, filterValue, queryType);
+    if (!q) {
+      console.warn(`Skipping listener for ${collectionName}: filter value is not ready`);
+      setData(initialValue);
+      return;
     }
+
+    console.log(`Starting listener for ${collectionName} (User: ${user.uid})`);
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const items = snapshot.docs.map(doc => ({ ...doc.data() as T, id: doc.id }));
@@ -150,45 +135,51 @@ export function useFirestoreCollection<T extends { id: string }>(
           const currentUser = auth.currentUser;
           const isAdmin = currentUser?.email === 'alejandro.finochietti@yahoo.com.ar';
           
-          const newIds = new Set(newData.map((item: T) => item.id));
+          const newIds = new Set(
+            newData
+              .map((item: T) => documentIdOrNull(item.id))
+              .filter((id): id is string => !!id),
+          );
           prevData.forEach(item => {
-            if (!newIds.has(item.id)) {
-              // Only delete if we are the owner or admin
-              // We also allow deleting 'admin-1' which is a legacy ID
-              const itemData = item as any;
-              const isOwner = item.id === currentUser?.uid || 
-                              item.id === 'admin-1' ||
-                              itemData.userId === currentUser?.uid ||
-                              itemData.workerId === currentUser?.uid ||
-                              itemData.senderId === currentUser?.uid ||
-                              itemData.receiverId === currentUser?.uid ||
-                              itemData.user?.id === currentUser?.uid ||
-                              itemData.raisedById === currentUser?.uid;
-              if (isAdmin || isOwner) {
-                batch.delete(doc(db, collectionName, item.id));
-              }
+            const itemId = documentIdOrNull(item.id);
+            if (!itemId || newIds.has(itemId)) return;
+            // Only delete if we are the owner or admin
+            // We also allow deleting 'admin-1' which is a legacy ID
+            const itemData = item as any;
+            const isOwner = itemId === currentUser?.uid ||
+                            itemId === 'admin-1' ||
+                            itemData.userId === currentUser?.uid ||
+                            itemData.workerId === currentUser?.uid ||
+                            itemData.senderId === currentUser?.uid ||
+                            itemData.receiverId === currentUser?.uid ||
+                            itemData.user?.id === currentUser?.uid ||
+                            itemData.raisedById === currentUser?.uid;
+            if (isAdmin || isOwner) {
+              batch.delete(doc(db, collectionName, itemId));
             }
           });
 
           newData.forEach((item: T) => {
-            const prevItem = prevData.find(p => p.id === item.id);
+            const itemId = documentIdOrNull(item.id);
+            if (!itemId) return;
+            const prevItem = prevData.find(p => p.id === itemId);
             if (!prevItem || JSON.stringify(prevItem) !== JSON.stringify(item)) {
               // Only write if:
               // 1. It's a new item
               // 2. It's the current user's own item
               // 3. The current user is the admin
               const itemData = item as any;
-              const isOwner = item.id === currentUser?.uid || 
-                              item.id === 'admin-1' ||
+              const isOwner = itemId === currentUser?.uid ||
+                              itemId === 'admin-1' ||
                               itemData.userId === currentUser?.uid ||
                               itemData.workerId === currentUser?.uid ||
                               itemData.senderId === currentUser?.uid ||
                               itemData.receiverId === currentUser?.uid ||
                               itemData.user?.id === currentUser?.uid ||
                               itemData.raisedById === currentUser?.uid;
-              
+
               if (!prevItem || isOwner || isAdmin) {
-                batch.set(doc(db, collectionName, item.id), item);
+                batch.set(doc(db, collectionName, itemId), item);
               }
             }
           });
