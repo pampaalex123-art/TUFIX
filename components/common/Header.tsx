@@ -10,6 +10,7 @@ interface HeaderProps {
   user: User | Worker | null;
   userType: UserType | null;
   onLogout: () => void;
+  onSwitchRole?: () => void;
   notifications: AppNotification[];
   onNotificationClick: (notification: AppNotification) => void;
   onMarkAllAsRead: () => void;
@@ -19,7 +20,7 @@ interface HeaderProps {
   t: (key: string) => string;
 }
 
-const Header: React.FC<HeaderProps> = ({ user, userType, onLogout, notifications, onNotificationClick, onMarkAllAsRead, onNavigate, language, setLanguage, t }) => {
+const Header: React.FC<HeaderProps> = ({ user, userType, onLogout, onSwitchRole, notifications, onNotificationClick, onMarkAllAsRead, onNavigate, language, setLanguage, t }) => {
   const [isProfileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isNotificationsOpen, setNotificationsOpen] = useState(false);
   const [isLangMenuOpen, setLangMenuOpen] = useState(false);
@@ -94,6 +95,11 @@ const Header: React.FC<HeaderProps> = ({ user, userType, onLogout, notifications
               )}
             </div>
 
+            {user && onSwitchRole && (
+              <button onClick={onSwitchRole} className="text-xs font-bold text-black hover:text-purple-600 transition-colors uppercase tracking-widest">
+                {t('switch role')}
+              </button>
+            )}
             {user && (
               <button onClick={onLogout} className="text-xs font-bold text-black hover:text-purple-600 transition-colors uppercase tracking-widest">
                 {t('logout')}

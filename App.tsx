@@ -37,6 +37,13 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } f
 import { getToken, onMessage } from 'firebase/messaging';
 import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, arrayUnion } from 'firebase/firestore';
 import { documentIdOrNull, filtersForSession, incomingCallQuery, withDocumentId } from './utils/firestoreSafe';
+import {
+  dashboardScreenForRole,
+  isDualRoleAccount,
+  nextScreenForSession,
+  sessionRoleAfterProfileSnapshot,
+  sessionRoleForLogin,
+} from './utils/roleSession';
 import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates, CallSession } from './types';
 import { DEFAULT_MARKET_COUNTRY, resolveSignupCountry } from './constants';
@@ -62,7 +69,6 @@ const DUMMY_NOTIFICATIONS: AppNotification[] = [];
 const DUMMY_MESSAGES: Message[] = [];
 
 const ADMIN_ID = 'admin-1';
-const DUAL_ROLE_EMAIL = 'alejandro.finochietti@yahoo.com.ar';
 
 type View =
   | { screen: 'AUTH' }
@@ -95,7 +101,7 @@ type View =
   | { screen: 'NOTIFICATIONS' }
   | { screen: 'ADMIN_WORKER_VERIFICATION'; worker: Worker }
   | { screen: 'CONFIRMATION' }
-  | { screen: 'ROLE_SELECTOR'; user: User };
+  | { screen: 'ROLE_SELECTOR'; user: User | Worker };
 
 // Audio Synthesizer variables for VoIP calling
 let ringtoneInterval: any = null;
@@ -879,6 +885,12 @@ const AppInner: React.FC = () => {
         // snapshot.id wins when the stored document body has no id.
         const updatedUser = withDocumentId(data, snapshot.id) as (User | Worker) | null;
         if (!updatedUser) return;
+        // The dual-role profile document stays userType 'admin'. That field
+        // must not replace the explicit session role or fill one in while
+        // ROLE_SELECTOR is still open.
+        const profileUserType = typeof data.userType === 'string' ? data.userType : null;
+        const preservedRole = sessionRoleAfterProfileSnapshot(userType, profileUserType, updatedUser.email);
+        if (preservedRole !== userType) setUserType(preservedRole);
         setCurrentUser(prev => {
           if (!prev) return null;
           if (JSON.stringify(prev) !== JSON.stringify(updatedUser)) {
@@ -985,16 +997,26 @@ const AppInner: React.FC = () => {
   }, [currentUser, userType]);
 
   useEffect(() => {
-    if (currentUser && userType) {
-      if (view.screen === 'ROLE_SELECTOR') return; // don't redirect while choosing role
-      if (userType === 'user') setView({ screen: 'USER_DASHBOARD' });
-      else if (userType === 'worker') setView({ screen: 'WORKER_DASHBOARD' });
-      else if (userType === 'admin') setView({ screen: 'ADMIN_DASHBOARD' });
-    } else {
-      if (view.screen !== 'PASSWORD_RECOVERY' && view.screen !== 'WORKER_VERIFICATION' && view.screen !== 'VERIFICATION_PENDING') {
-        setView({ screen: 'AUTH' });
-      }
+    // Re-route only when the session identity changes (login, logout, an
+    // explicit role choice, or a profile snapshot). view is read here but
+    // not a dependency: including it would yank every in-app navigation
+    // back to the home dashboard.
+    const next = nextScreenForSession({
+      hasUser: !!currentUser,
+      email: currentUser?.email,
+      sessionRole: userType,
+      screen: view.screen,
+      profileUserType: currentUser?.userType ?? null,
+    });
+    if (!next || next === view.screen) return;
+    if (next === 'ROLE_SELECTOR') {
+      if (currentUser) setView({ screen: 'ROLE_SELECTOR', user: currentUser });
+      return;
     }
+    if (next === 'AUTH') setView({ screen: 'AUTH' });
+    else if (next === 'USER_DASHBOARD') setView({ screen: 'USER_DASHBOARD' });
+    else if (next === 'WORKER_DASHBOARD') setView({ screen: 'WORKER_DASHBOARD' });
+    else setView({ screen: 'ADMIN_DASHBOARD' });
   }, [currentUser, userType]);
   
   const updateUserOnboardingStatus = async () => {
@@ -1061,7 +1083,7 @@ const AppInner: React.FC = () => {
           user = loaded;
         } else {
           // Recreate user if missing
-          const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
+          const isAdminEmail = isDualRoleAccount(formData.email);
           user = {
             id: uid,
             name: (formData.email || '').split('@')[0], // Fallback name
@@ -1082,7 +1104,7 @@ const AppInner: React.FC = () => {
           await setDoc(userDocRef, user);
         }
 
-        if ((user.email || '').toLowerCase() === DUAL_ROLE_EMAIL.toLowerCase() && user.userType !== 'admin') {
+        if ((isDualRoleAccount(user.email) || isDualRoleAccount(formData.email)) && user.userType !== 'admin') {
           user.userType = 'admin';
           try {
             await updateDoc(doc(db, 'users', user.id), { userType: 'admin' });
@@ -1101,12 +1123,20 @@ const AppInner: React.FC = () => {
         }
 
         setCurrentUser(user);
-        setUserType(user.userType as UserType);
-        // If this is the dual-role account, show role selector instead of going straight in
-        if ((user.email || '').toLowerCase() === DUAL_ROLE_EMAIL.toLowerCase()) {
+        const loginEmail = user.email || formData.email;
+        // Profile userType is 'admin' for this account. Do not copy it into the
+        // session until the person picks Admin, Client, or Worker.
+        const sessionRole = sessionRoleForLogin({
+          accountKind: 'user',
+          email: loginEmail,
+          profileUserType: user.userType,
+        });
+        if (!sessionRole) {
+          setUserType(null);
           setView({ screen: 'ROLE_SELECTOR', user });
           return null;
         }
+        setUserType(sessionRole);
         return null;
       } else if (type === 'worker') {
         const workerDocRef = doc(db, 'workers', uid);
@@ -1170,7 +1200,17 @@ const AppInner: React.FC = () => {
         }
 
         setCurrentUser(worker);
-        setUserType('worker');
+        const workerSessionRole = sessionRoleForLogin({
+          accountKind: 'worker',
+          email: worker.email || formData.email,
+          profileUserType: worker.userType,
+        });
+        if (!workerSessionRole) {
+          setUserType(null);
+          setView({ screen: 'ROLE_SELECTOR', user: worker });
+          return null;
+        }
+        setUserType(workerSessionRole);
         return null;
       }
     } catch (err: any) {
@@ -1187,7 +1227,7 @@ const AppInner: React.FC = () => {
       if (!uid) throw new Error('No user UID returned from Firebase Auth');
 
       if (type === 'user') {
-        const isAdminEmail = (formData.email || '').toLowerCase() === 'alejandro.finochietti@yahoo.com.ar';
+        const isAdminEmail = isDualRoleAccount(formData.email);
         const signupCountry = resolveSignupCountry(formData.country);
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
@@ -1213,7 +1253,17 @@ const AppInner: React.FC = () => {
         await setDoc(doc(db, 'users', uid), newUser);
         setUsers(prev => [...prev, newUser]);
         setCurrentUser(newUser);
-        setUserType(newUser.userType as UserType);
+        const signupRole = sessionRoleForLogin({
+          accountKind: 'user',
+          email: newUser.email,
+          profileUserType: newUser.userType,
+        });
+        if (!signupRole) {
+          setUserType(null);
+          setView({ screen: 'ROLE_SELECTOR', user: newUser });
+        } else {
+          setUserType(signupRole);
+        }
         sendNotification(currentAdminId, 'new_registration', `New client signed up: ${newUser.name}.`, newUser.id);
         return null;
       } else if (type === 'worker') {
@@ -1274,6 +1324,17 @@ const AppInner: React.FC = () => {
     setCurrentUser(null);
     setUserType(null);
     setView({ screen: 'AUTH' });
+  };
+
+  const selectDualRole = (role: 'admin' | 'user' | 'worker') => {
+    setUserType(role);
+    setView({ screen: dashboardScreenForRole(role) });
+  };
+
+  const handleSwitchRole = () => {
+    if (!currentUser || !isDualRoleAccount(currentUser.email)) return;
+    setUserType(null);
+    setView({ screen: 'ROLE_SELECTOR', user: currentUser });
   };
   
   // --- Password Recovery Handlers ---
@@ -1350,9 +1411,16 @@ const AppInner: React.FC = () => {
           recoveredUserType = 'user';
       }
       
-      // Log the user in
-      setCurrentUser({ ...recoveryUser, password });
-      setUserType(recoveredUserType);
+      // Log the user in. Dual-role accounts still pick a role; password
+      // recovery must not skip ROLE_SELECTOR or force the profile's admin type.
+      const restoredAccount = { ...recoveryUser, password };
+      setCurrentUser(restoredAccount);
+      if (isDualRoleAccount(recoveryUser.email)) {
+        setUserType(null);
+        setView({ screen: 'ROLE_SELECTOR', user: restoredAccount });
+      } else {
+        setUserType(recoveredUserType);
+      }
 
       // Clean up recovery state
       setRecoveryUser(null);
@@ -2447,7 +2515,7 @@ const AppInner: React.FC = () => {
               </p>
               <div className="space-y-3">
                 <button
-                  onClick={() => { setUserType('admin'); setView({ screen: 'ADMIN_DASHBOARD' }); }}
+                  onClick={() => selectDualRole('admin')}
                   className="w-full flex items-center gap-4 bg-purple-600 hover:bg-purple-700 text-white font-bold py-4 px-6 rounded-2xl transition-all shadow-md hover:shadow-lg active:scale-95"
                 >
                   <div className="w-10 h-10 bg-purple-500 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -2461,7 +2529,7 @@ const AppInner: React.FC = () => {
                   </div>
                 </button>
                 <button
-                  onClick={() => { setUserType('user'); setView({ screen: 'USER_DASHBOARD' }); }}
+                  onClick={() => selectDualRole('user')}
                   className="w-full flex items-center gap-4 bg-white hover:bg-gray-50 text-gray-800 font-bold py-4 px-6 rounded-2xl transition-all shadow-sm border-2 border-gray-200 hover:border-purple-300 active:scale-95"
                 >
                   <div className="w-10 h-10 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -2474,9 +2542,23 @@ const AppInner: React.FC = () => {
                     <p className="text-gray-400 text-xs font-medium">Acceder como cliente regular</p>
                   </div>
                 </button>
+                <button
+                  onClick={() => selectDualRole('worker')}
+                  className="w-full flex items-center gap-4 bg-white hover:bg-gray-50 text-gray-800 font-bold py-4 px-6 rounded-2xl transition-all shadow-sm border-2 border-gray-200 hover:border-purple-300 active:scale-95"
+                >
+                  <div className="w-10 h-10 bg-gray-100 rounded-xl flex items-center justify-center flex-shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />
+                    </svg>
+                  </div>
+                  <div className="text-left">
+                    <p className="font-extrabold text-base">Cuenta de Trabajador</p>
+                    <p className="text-gray-400 text-xs font-medium">Acceder como proveedor</p>
+                  </div>
+                </button>
               </div>
               <button
-                onClick={() => { setCurrentUser(null); setUserType(null); setView({ screen: 'AUTH' }); }}
+                onClick={handleLogout}
                 className="mt-6 text-sm text-gray-400 hover:text-gray-600 transition font-medium"
               >
                 ← Cerrar sesión
@@ -2878,6 +2960,7 @@ const AppInner: React.FC = () => {
         user={currentUser}
         userType={userType}
         onLogout={handleLogout}
+        onSwitchRole={currentUser && userType && isDualRoleAccount(currentUser.email) ? handleSwitchRole : undefined}
         notifications={(notifications || []).filter(n => n.userId === currentUser?.id)}
         onNotificationClick={handleNotificationClick}
         onMarkAllAsRead={handleMarkAllAsRead}
