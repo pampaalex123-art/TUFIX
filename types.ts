@@ -284,6 +284,8 @@ export interface Dispute {
     id: string;
     jobId: string;
     raisedById: string;
+    clientId?: string;
+    workerId?: string;
     raisedByType: 'user' | 'worker';
     reason: string;
     status: 'open' | 'under_review' | 'resolved';

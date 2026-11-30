@@ -1,43 +1,24 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { initializeApp, getApps, cert } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-import { getAuth } from 'firebase-admin/auth';
-
-const initFirebase = () => {
-  if (!getApps().length) {
-    initializeApp({
-      credential: cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}')),
-    });
-  }
-  return { db: getFirestore(), auth: getAuth() };
-};
+import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin';
+import { applyCors, bearerToken } from '../../lib/http';
+import { hasAdminClaim } from '../../lib/security/adminClaim';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') { res.status(200).end(); return; }
+  applyCors(req, res, ['POST', 'OPTIONS']);
+  if (req.method === 'OPTIONS') { res.status(204).end(); return; }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
+  const idToken = bearerToken(req);
+  if (!idToken) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
   try {
-    const { db, auth } = initFirebase();
+    const db = getAdminDb();
+    const auth = getAdminAuth();
 
-    // Verify the admin's token
-    const idToken = authHeader.split('Bearer ')[1];
     const decodedToken = await auth.verifyIdToken(idToken);
-
-    // Check if requester is admin
-    const adminEmails = [
-      'alejandro.finochietti@yahoo.com.ar',
-    ];
-    const isAdmin = decodedToken.admin === true || adminEmails.includes(decodedToken.email || '');
-
-    if (!isAdmin) {
+    if (!hasAdminClaim(decodedToken)) {
       return res.status(403).json({ error: 'Forbidden: Only admins can delete users' });
     }
 

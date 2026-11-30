@@ -3,7 +3,7 @@ import { useToast } from '../common/Toast';
 import Spinner from '../common/Spinner';
 import { motion } from 'motion/react';
 import PhoneVerificationScreen from '../new/PhoneVerificationScreen';
-import { apiUrl } from '../../utils/api';
+import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 
 interface WorkerVerificationScreenProps {
     workerId: string;
@@ -18,7 +18,6 @@ const WorkerVerificationScreen: React.FC<WorkerVerificationScreenProps> = ({ wor
     const [step, setStep] = useState<'id' | 'selfie' | 'phone'>('id');
     const [idPhoto, setIdPhoto] = useState<string | null>(null);
     const [selfie, setSelfie] = useState<string | null>(null);
-    const [verificationCode, setVerificationCode] = useState<string | null>(null);
     const [phoneError, setPhoneError] = useState('');
     const [stream, setStream] = useState<MediaStream | null>(null);
     const [error, setError] = useState('');
@@ -100,38 +99,44 @@ const WorkerVerificationScreen: React.FC<WorkerVerificationScreenProps> = ({ wor
     };
 
     const handleSelfieSubmit = async () => {
-        if (idPhoto && selfie) {
-            const code = Math.floor(1000 + Math.random() * 9000).toString();
-            setVerificationCode(code);
-            
-            try {
-                const response = await fetch(apiUrl('/api/send-otp'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ phoneNumber, code }),
-                });
+        if (!(idPhoto && selfie)) return;
+        setPhoneError('');
+        try {
+            const response = await fetch(apiUrl('/api/send-otp'), {
+                method: 'POST',
+                headers: await authorizedJsonHeaders(),
+                body: JSON.stringify({ phoneNumber }),
+            });
 
-                if (!response.ok) {
-                    const data = await response.json();
-                    throw new Error(data.error || t('failed to send verification code'));
-                }
-
-                setStep('phone');
-            } catch (err: any) {
-                console.error('SMS Error:', err);
-                setPhoneError(t('sms error', { error: err.message }));
-                // Fallback for demo purposes if not configured
-                setTimeout(() => showToast(`DEMO: TUFIX Verification Code: ${code}`, 'info'), 500);
-                setStep('phone');
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || t('failed to send verification code'));
             }
+
+            setStep('phone');
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : t('failed to send verification code');
+            console.error('SMS Error:', message);
+            setPhoneError(t('sms error', { error: message }));
         }
     };
 
-    const handlePhoneVerify = (code: string) => {
-        if (code === verificationCode) {
-            handleSubmit();
-        } else {
-            setPhoneError(t('invalid verification code'));
+    const handlePhoneVerify = async (code: string) => {
+        setPhoneError('');
+        try {
+            const response = await fetch(apiUrl('/api/verify-otp'), {
+                method: 'POST',
+                headers: await authorizedJsonHeaders(),
+                body: JSON.stringify({ phoneNumber, code }),
+            });
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || t('invalid verification code'));
+            }
+            await handleSubmit();
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : t('invalid verification code');
+            setPhoneError(message);
         }
     };
     

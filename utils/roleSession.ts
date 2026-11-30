@@ -1,11 +1,12 @@
 /**
  * Session role for the dual-role admin account.
  *
- * The Firestore profile for that account keeps `userType: 'admin'`. That field
- * is not the role the person chose for this session. Writing it into the
- * session before ROLE_SELECTOR, or routing from it when a profile snapshot
- * arrives, skips the picker and pulls Client/Worker mode back to the admin
- * dashboard.
+ * Admin authority is the Firebase Auth custom claim `{ admin: true }`
+ * (scripts/set-admin-claim.ts). The client must not write `userType: 'admin'`
+ * to Firestore. Older profile documents may still contain that field; it is
+ * not the role for this session. Writing it into the session before
+ * ROLE_SELECTOR, or routing from it when a profile snapshot arrives, skips
+ * the picker and pulls Client/Worker mode back to the admin dashboard.
  */
 
 export const DUAL_ROLE_EMAIL = 'alejandro.finochietti@yahoo.com.ar';

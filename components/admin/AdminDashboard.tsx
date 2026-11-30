@@ -7,7 +7,7 @@ import AppAnalyticsDashboard from './AppAnalyticsDashboard';
 import { useToast } from '../common/Toast';
 import { useDialog } from '../common/Dialog';
 import { formatDistanceToNow } from '../../utils/time';
-import { apiUrl } from '../../utils/api';
+import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 
 // --- HELPER FUNCTIONS for CSV Download ---
 const escapeCSVCell = (cell: any): string => {
@@ -188,7 +188,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
         }
 
         try {
-            const response = await fetch(apiUrl('/api/mercadopago/auth-url?isAdmin=true'));
+            const response = await fetch(apiUrl('/api/mercadopago/auth-url?isAdmin=true'), {
+                headers: await authorizedJsonHeaders(),
+            });
             if (!response.ok) {
                 throw new Error('Failed to get auth URL');
             }
