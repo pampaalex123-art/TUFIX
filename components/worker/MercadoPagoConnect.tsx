@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Worker } from '../../types';
 import { useToast } from '../common/Toast';
-import { apiUrl } from '../../utils/api';
+import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 
 interface MercadoPagoConnectProps {
   worker: Worker;
@@ -38,7 +38,9 @@ const MercadoPagoConnect: React.FC<MercadoPagoConnectProps> = ({ worker }) => {
   const handleConnect = async () => {
     setLoading(true);
     try {
-      const response = await fetch(apiUrl(`/api/mercadopago/auth-url?workerId=${worker.id}`));
+      const response = await fetch(apiUrl('/api/mercadopago/auth-url'), {
+        headers: await authorizedJsonHeaders(),
+      });
       if (!response.ok) throw new Error('Failed to get auth URL');
       const { url } = await response.json();
 

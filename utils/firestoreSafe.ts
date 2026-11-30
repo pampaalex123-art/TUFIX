@@ -139,6 +139,7 @@ export function filtersForSession(
   userType: string | null | undefined,
   userId: unknown,
 ): {
+  jobRequests: SessionCollectionFilter;
   notifications: SessionCollectionFilter;
   messages: SessionCollectionFilter;
   invoices: SessionCollectionFilter;
@@ -148,6 +149,7 @@ export function filtersForSession(
   if (userType === 'admin') {
     const open: SessionCollectionFilter = { queryType: 'single' };
     return {
+      jobRequests: open,
       notifications: open,
       messages: open,
       invoices: open,
@@ -160,6 +162,12 @@ export function filtersForSession(
   const repeated = (count: number) => (id === undefined ? undefined : Array.from({ length: count }, () => id));
 
   return {
+    // Clients are stored on `user.id`. Workers are stored on `workerId`.
+    jobRequests: {
+      field: userType === 'worker' ? 'workerId' : 'user.id',
+      value: id,
+      queryType: 'single',
+    },
     notifications: { field: 'userId', value: id, queryType: 'single' },
     messages: {
       field: ['senderId', 'receiverId', 'callerId'],
@@ -177,8 +185,8 @@ export function filtersForSession(
       queryType: 'or',
     },
     disputes: {
-      field: ['clientId', 'workerId'],
-      value: repeated(2),
+      field: ['clientId', 'workerId', 'raisedById'],
+      value: repeated(3),
       queryType: 'or',
     },
   };

@@ -32,7 +32,8 @@ import ClientProfileForWorkerView from './components/new/ClientProfileForWorkerV
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
-import { apiUrl } from './utils/api';
+import { apiUrl, authorizedJsonHeaders } from './utils/api';
+import type { NotificationTemplateId } from './utils/notificationTemplates';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
 import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, arrayUnion } from 'firebase/firestore';
@@ -602,7 +603,7 @@ const AppInner: React.FC = () => {
       await setDoc(doc(db, 'messages', callId), newCall);
       setActiveCall(newCall);
       startDialtone();
-      sendNotification(receiver.id, 'status_update', `Llamada entrante de ${currentUser.name || 'Usuario'}...`, callId);
+      void sendNotification({ template: 'incoming_call', recipientId: receiver.id, entityId: callId });
     } catch (err: any) {
       console.error("Failed to start call:", err);
       showToast("Error al iniciar llamada: " + (err?.message || err), "error");
@@ -732,7 +733,13 @@ const AppInner: React.FC = () => {
   
   const sessionFilters = filtersForSession(userType, currentUser?.id);
   const [workers, setWorkers] = useFirestoreCollection<Worker>('workers', []);
-  const [jobRequests, setJobRequests] = useFirestoreCollection<JobRequest>('jobRequests', DUMMY_JOB_REQUESTS);
+  const [jobRequests, setJobRequests] = useFirestoreCollection<JobRequest>(
+    'jobRequests',
+    DUMMY_JOB_REQUESTS,
+    sessionFilters.jobRequests.field,
+    sessionFilters.jobRequests.value,
+    sessionFilters.jobRequests.queryType,
+  );
   const [users, setUsers] = useFirestoreCollection<User>('users', DUMMY_USERS);
   const [notifications, setNotifications] = useFirestoreCollection<AppNotification>(
     'notifications',
@@ -742,44 +749,6 @@ const AppInner: React.FC = () => {
     sessionFilters.notifications.queryType,
   );
 
-  // Admin Claim Sync: Ensure system admins have the correct custom claims
-  useEffect(() => {
-    const syncAdminClaim = async () => {
-      if (!currentUser || !auth.currentUser) return;
-      
-      const isSystemAdmin = currentUser.email === 'alejandro.finochietti@yahoo.com.ar';
-      
-      if (isSystemAdmin) {
-        try {
-          const idToken = await auth.currentUser.getIdToken(true); // Force refresh to check claims
-          const decodedToken = JSON.parse(atob(idToken.split('.')[1]));
-          
-          if (!decodedToken.admin) {
-            console.log('Admin claim missing for system admin. Syncing...');
-            const response = await fetch(apiUrl('/api/admin/promote'), {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${idToken}`
-              },
-              body: JSON.stringify({ uid: currentUser.id })
-            });
-            
-            if (response.ok) {
-              console.log('Admin claim synced successfully. Refreshing token...');
-              await auth.currentUser.getIdToken(true);
-            }
-          }
-        } catch (error) {
-          console.error('Error syncing admin claim:', error);
-        }
-      }
-    };
-
-    if (currentUser) {
-      syncAdminClaim();
-    }
-  }, [currentUser]);
   const [messages, setMessages] = useFirestoreCollection<Message>(
     'messages',
     DUMMY_MESSAGES,
@@ -812,11 +781,6 @@ const AppInner: React.FC = () => {
   const termsContent = termsContentArr[0]?.termsContent || '';
   const setTermsContent = (newContent: string) => setTermsContentArr([{id: 'termsAndServices', termsContent: newContent}]);
 
-  // State for Password Recovery
-  const [recoveryUser, setRecoveryUser] = useState<User | Worker | null>(null);
-  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
-  const [recoveryError, setRecoveryError] = useState('');
-
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
 
   const updateCredentialsHistory = (oldUser: any, newUser: any) => {
@@ -835,32 +799,25 @@ const AppInner: React.FC = () => {
     return history;
   };
 
-  const sendNotification = async (userId: string, type: string, message: string, relatedEntityId: string = '') => {
+  const sendNotification = async (payload: {
+    template: NotificationTemplateId;
+    recipientId: string;
+    jobId?: string;
+    entityId?: string;
+    detail?: string;
+  }) => {
     try {
       const response = await fetch(apiUrl('/api/notifications/send'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, type, message, relatedEntityId }),
+        headers: await authorizedJsonHeaders(),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        throw new Error('Failed to send notification via API');
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to send notification via API');
       }
     } catch (error) {
       console.error('Error sending notification via API:', error);
-      const notifId = `notif-${Date.now()}`;
-      try {
-        await setDoc(doc(db, 'notifications', notifId), {
-          id: notifId,
-          userId,
-          type,
-          message,
-          isRead: false,
-          timestamp: new Date().toISOString(),
-          relatedEntityId
-        });
-      } catch (fsErr) {
-        console.error('Failed fallback write of notification:', fsErr);
-      }
     }
   };
 
@@ -1082,8 +1039,7 @@ const AppInner: React.FC = () => {
           if (!loaded) throw new Error('User profile is missing an id');
           user = loaded;
         } else {
-          // Recreate user if missing
-          const isAdminEmail = isDualRoleAccount(formData.email);
+          // Recreate user if missing. Admin access is a custom claim, not userType.
           user = {
             id: uid,
             name: (formData.email || '').split('@')[0], // Fallback name
@@ -1099,18 +1055,9 @@ const AppInner: React.FC = () => {
             phoneNumber: { code: '+1', number: '555-555-5555' },
             verificationStatus: 'approved',
             country: DEFAULT_MARKET_COUNTRY,
-            userType: isAdminEmail ? 'admin' : 'user',
+            userType: 'user',
           };
           await setDoc(userDocRef, user);
-        }
-
-        if ((isDualRoleAccount(user.email) || isDualRoleAccount(formData.email)) && user.userType !== 'admin') {
-          user.userType = 'admin';
-          try {
-            await updateDoc(doc(db, 'users', user.id), { userType: 'admin' });
-          } catch (err) {
-            console.error('Failed to set userType to admin in Firestore:', err);
-          }
         }
 
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
@@ -1176,7 +1123,7 @@ const AppInner: React.FC = () => {
             lastLoginDate: new Date().toISOString(),
             idNumber: '000-00-0000',
             phoneNumber: { code: '+1', number: '555-555-5555' },
-            verificationStatus: 'approved', // Auto-approve restored workers to avoid getting stuck
+            verificationStatus: 'pending',
             country: DEFAULT_MARKET_COUNTRY,
             userType: 'worker',
           };
@@ -1227,7 +1174,6 @@ const AppInner: React.FC = () => {
       if (!uid) throw new Error('No user UID returned from Firebase Auth');
 
       if (type === 'user') {
-        const isAdminEmail = isDualRoleAccount(formData.email);
         const signupCountry = resolveSignupCountry(formData.country);
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
         setCurrentSessionId(newSessionId);
@@ -1246,7 +1192,7 @@ const AppInner: React.FC = () => {
           phoneNumber: { code: formData.countryCode, number: formData.phoneNumber },
           verificationStatus: 'approved',
           country: signupCountry,
-          userType: isAdminEmail ? 'admin' : 'user',
+          userType: 'user',
           activeSessionId: newSessionId,
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
@@ -1264,7 +1210,7 @@ const AppInner: React.FC = () => {
         } else {
           setUserType(signupRole);
         }
-        sendNotification(currentAdminId, 'new_registration', `New client signed up: ${newUser.name}.`, newUser.id);
+        void sendNotification({ template: 'client_signed_up', recipientId: currentAdminId, entityId: newUser.id });
         return null;
       } else if (type === 'worker') {
         const signupCountry = resolveSignupCountry(formData.country);
@@ -1339,100 +1285,7 @@ const AppInner: React.FC = () => {
   
   // --- Password Recovery Handlers ---
   const handleForgotPassword = () => {
-    setRecoveryError('');
     setView({ screen: 'PASSWORD_RECOVERY' });
-  };
-
-  const handleSendRecoveryCode = (emailOrPhone: string): boolean => {
-    setRecoveryError('');
-    const allUsersAndWorkers = [...users, ...workers];
-    const foundUser = allUsersAndWorkers.find(u =>
-        (u.email || '').toLowerCase() === (emailOrPhone || '').toLowerCase() ||
-        `${u.phoneNumber?.code || ''}${u.phoneNumber?.number || ''}`.replace(/\D/g, '') === (emailOrPhone || '').replace(/\D/g, '')
-    );
-
-    if (foundUser) {
-        const code = Math.floor(100000 + Math.random() * 900000).toString();
-        setRecoveryUser(foundUser);
-        setRecoveryCode(code);
-        // Simulate sending code via alert
-        setTimeout(() => showAlert(t('your tufix recovery code is', {code: code}), 'Código de Recuperación'), 100);
-        return true;
-    } else {
-        setRecoveryError(t('user not found'));
-        return false;
-    }
-  };
-
-  const handleVerifyRecoveryCode = (code: string): boolean => {
-    setRecoveryError('');
-    if (code === recoveryCode) {
-        return true;
-    } else {
-        setRecoveryError(t('invalid code'));
-        return false;
-    }
-  };
-
-  const handleResetPassword = async (password: string): Promise<boolean> => {
-    setRecoveryError('');
-    if (!recoveryUser) {
-        setRecoveryError('An unexpected error occurred. Please start over.');
-        return false;
-    }
-
-    const loadingId = showLoading('Restableciendo contraseña...');
-    try {
-      const collectionName = 'service' in recoveryUser ? 'workers' : 'users';
-      
-      const response = await fetch(apiUrl('/api/auth/reset-password'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          uid: recoveryUser.id,
-          password: password,
-          collectionName: collectionName
-        })
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to reset password');
-      }
-
-      const updateUserInStorage = (prev: (User | Worker)[]) => prev.map(u => u.id === recoveryUser.id ? { ...u, password } : u);
-
-      let recoveredUserType: UserType;
-      if ('service' in recoveryUser) { // It's a Worker
-          setWorkers(updateUserInStorage as (prev: Worker[]) => Worker[]);
-          recoveredUserType = 'worker';
-      } else { // It's a User
-          setUsers(updateUserInStorage as (prev: User[]) => User[]);
-          recoveredUserType = 'user';
-      }
-      
-      // Log the user in. Dual-role accounts still pick a role; password
-      // recovery must not skip ROLE_SELECTOR or force the profile's admin type.
-      const restoredAccount = { ...recoveryUser, password };
-      setCurrentUser(restoredAccount);
-      if (isDualRoleAccount(recoveryUser.email)) {
-        setUserType(null);
-        setView({ screen: 'ROLE_SELECTOR', user: restoredAccount });
-      } else {
-        setUserType(recoveredUserType);
-      }
-
-      // Clean up recovery state
-      setRecoveryUser(null);
-      setRecoveryCode(null);
-      resolveToast(loadingId, true, t('password reset success'));
-      return true;
-    } catch (err: any) {
-      console.error('Password reset failure:', err);
-      resolveToast(loadingId, false, err.message || 'Error updating password');
-      setRecoveryError(err.message || 'Error resetting password');
-      return false;
-    }
   };
 
   const handleVerificationSubmit = (workerId: string, idPhotoUrl: string, selfiePhotoUrl: string) => {
@@ -1444,7 +1297,7 @@ const AppInner: React.FC = () => {
       }
       return w;
     }));
-    sendNotification(currentAdminId, 'new_registration', `New provider ${workerName} requires identity verification.`, workerId);
+    void sendNotification({ template: 'worker_verification_submitted', recipientId: currentAdminId, entityId: workerId });
     setView({ screen: 'VERIFICATION_PENDING' });
   };
 
@@ -1470,7 +1323,7 @@ const AppInner: React.FC = () => {
         return newWorkers;
     });
 
-    sendNotification(workerId, 'status_update', '¡Felicitaciones! Tu cuenta TUFIX fue aprobada. Ya podés iniciar sesión.', workerId);
+    void sendNotification({ template: 'worker_approved', recipientId: workerId, entityId: workerId });
     
     if (approvedWorkerForSpreadsheet) {
         showToast(t('account has been approved', {name: approvedWorkerForSpreadsheet.name}), 'success');
@@ -1505,7 +1358,7 @@ const AppInner: React.FC = () => {
         return newWorkers;
     });
 
-    sendNotification(workerId, 'status_update', `We're sorry, your TUFIX account application was not approved. Reason: ${reason}`, workerId);
+    void sendNotification({ template: 'worker_declined', recipientId: workerId, entityId: workerId, detail: reason });
     
     if (declinedWorkerForSpreadsheet) {
         showToast(t('account has been declined', {name: declinedWorkerForSpreadsheet.name}), 'warning');
@@ -1526,7 +1379,7 @@ const AppInner: React.FC = () => {
     }
   };
 
-  const handleBookingSubmit = (details: { worker: Worker; date: string; time: string; description: string; location: string; coordinates: Coordinates; }) => {
+  const handleBookingSubmit = async (details: { worker: Worker; date: string; time: string; description: string; location: string; coordinates: Coordinates; }) => {
     const newJob: JobRequest = {
       id: `job-${Date.now()}`,
       user: currentUser as User,
@@ -1541,7 +1394,12 @@ const AppInner: React.FC = () => {
       createdAt: new Date().toISOString(),
     };
     setJobRequests(prev => [newJob, ...prev]);
-    sendNotification(details.worker.id, 'new_job', `Tenés una nueva solicitud de trabajo de ${currentUser!.name} para ${t(details.worker.service)}.`, newJob.id);
+    try {
+      await setDoc(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify(newJob)));
+      void sendNotification({ template: 'new_job', recipientId: details.worker.id, jobId: newJob.id });
+    } catch (err) {
+      console.error('Failed to save job request:', err);
+    }
     setView({ screen: 'MY_JOBS' });
     showToast(t('booking request submitted successfully'), 'success');
   };
@@ -1642,7 +1500,7 @@ const AppInner: React.FC = () => {
 
     // Notify the other party
     const recipientId = userType === 'user' ? job.workerId : job.user.id;
-    sendNotification(recipientId, 'status_update', `Tu solicitud de ${t(job.service)} del ${new Date(job.date + 'T00:00:00').toLocaleDateString()} fue cancelada.`, job.id);
+    void sendNotification({ template: 'job_cancelled', recipientId, jobId: job.id });
   };
   
   const handleUpdateJobStatus = async (jobId: string, status: JobRequest['status']) => {
@@ -1681,26 +1539,26 @@ const AppInner: React.FC = () => {
       console.error("Error updating job status:", error);
     }
 
-    let notificationMessage = '';
-    let recipientId = job.user.id;
+    let template: NotificationTemplateId | null = null;
+    const recipientId = job.user.id;
 
     switch (status) {
       case 'accepted':
-        notificationMessage = `Tu solicitud de ${t(job.service)} fue aceptada.`;
+        template = 'job_accepted';
         break;
       case 'declined':
-        notificationMessage = `Tu solicitud de ${t(job.service)} fue rechazada.`;
+        template = 'job_declined';
         break;
       case 'in_progress':
-        notificationMessage = `${currentUser!.name} comenzó a trabajar en tu solicitud de ${t(job.service)}.`;
+        template = 'job_started';
         break;
       case 'worker_completed':
-        notificationMessage = `${currentUser!.name} marcó el trabajo de ${t(job.service)} como finalizado. Confirmá para liberar el pago.`;
+        template = 'job_completed_by_worker';
         break;
     }
 
-    if (notificationMessage) {
-        sendNotification(recipientId, 'status_update', notificationMessage, job.id);
+    if (template) {
+        void sendNotification({ template, recipientId, jobId: job.id });
     }
     
     // Navigate based on status
@@ -1948,7 +1806,7 @@ const AppInner: React.FC = () => {
 
       // Add notification for the receiver directly via sendNotification API
       const conversationId = `conv_${[currentUser.id, receiverId].sort().join('_')}`;
-      sendNotification(receiverId, 'new_message', `Tenés un nuevo mensaje de ${currentUser.name}.`, conversationId);
+      void sendNotification({ template: 'new_message', recipientId: receiverId, entityId: conversationId });
     } catch (err) {
       console.error('Failed to send message:', err);
     }
@@ -1985,7 +1843,7 @@ const AppInner: React.FC = () => {
       });
 
       // Write notification directly via sendNotification API
-      sendNotification(job.user.id, 'status_update', `${worker.name} envió una factura por ${newInvoice.total.toFixed(2)} ${newInvoice.currency}.`, job.id);
+      void sendNotification({ template: 'invoice_sent', recipientId: job.user.id, jobId: job.id, entityId: newInvoice.id });
 
       // Navigate after successful writes
       const updatedJob = { ...job, invoiceId: newInvoice.id, finalPrice: invoiceData.subtotal };
@@ -2032,7 +1890,7 @@ const AppInner: React.FC = () => {
       await setDoc(doc(db, 'transactions', transactionId), newTransaction);
 
       // Write notification directly via sendNotification API
-      sendNotification(invoice.workerId, 'status_update', `El pago de la factura #${invoice.id.slice(-6)} fue asegurado. Esperando confirmación del cliente para liberar los fondos.`, invoice.jobId);
+      void sendNotification({ template: 'payment_secured', recipientId: invoice.workerId, jobId: invoice.jobId, entityId: invoice.id });
 
       showToast(t('payment successful funds held securely'), 'success');
     } catch (err: any) {
@@ -2059,6 +1917,8 @@ const AppInner: React.FC = () => {
         id: `disp-${Date.now()}`,
         jobId,
         raisedById: currentUser!.id,
+        clientId: job.user.id,
+        workerId: job.workerId,
         raisedByType: userType as 'user' | 'worker',
         reason,
         status: 'open',
@@ -2070,7 +1930,7 @@ const AppInner: React.FC = () => {
     setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId: newDispute.id } : j));
     
     // Notify admin via sendNotification API
-    sendNotification(currentAdminId, 'new_dispute', `${currentUser!.name} abrió una disputa para el trabajo #${jobId.slice(-6)}.`, newDispute.id);
+    void sendNotification({ template: 'dispute_opened', recipientId: currentAdminId, jobId, entityId: newDispute.id });
     
     showAlert(t('provide dispute reason alert'));
     
@@ -2097,7 +1957,7 @@ const AppInner: React.FC = () => {
     if (job) {
         // Notify both parties
         [job.user.id, job.workerId].forEach(userId => {
-            sendNotification(userId, 'dispute_update', `Un administrador envió un mensaje sobre tu disputa del trabajo #${job.id.slice(-6)}.`, disputeId);
+            void sendNotification({ template: 'dispute_admin_message', recipientId: userId, jobId: job.id, entityId: disputeId });
         });
     }
   };
@@ -2154,7 +2014,7 @@ const AppInner: React.FC = () => {
 
       // Notify both parties
       [job.user.id, job.workerId].forEach(userId => {
-        sendNotification(userId, 'dispute_update', `Tu disputa para el trabajo #${job.id.slice(-6)} fue resuelta.`, disputeId);
+        void sendNotification({ template: 'dispute_resolved', recipientId: userId, jobId: job.id, entityId: disputeId });
       });
       
       showToast(t('dispute has been resolved and funds have been processed'), 'success');
@@ -2214,7 +2074,7 @@ const AppInner: React.FC = () => {
     setMessages(prev => [...prev, ...newMessages]);
 
     // Create notification for admin via sendNotification API
-    sendNotification(currentAdminId, 'new_support_chat', `New live support request from ${currentUser.name}.`, conversationId);
+    void sendNotification({ template: 'support_requested', recipientId: currentAdminId, entityId: conversationId });
 
     // Alert user and redirect to conversation
     showToast(t('you have been connected to a live support agent'), 'success');
@@ -2568,10 +2428,6 @@ const AppInner: React.FC = () => {
         );
       case 'PASSWORD_RECOVERY':
         return <PasswordRecoveryScreen
-            error={recoveryError}
-            onSendCode={handleSendRecoveryCode}
-            onVerifyCode={handleVerifyRecoveryCode}
-            onResetPassword={handleResetPassword}
             onBackToLogin={() => setView({ screen: 'AUTH' })}
             t={t}
         />;

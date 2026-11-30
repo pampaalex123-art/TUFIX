@@ -15,3 +15,14 @@ export function apiUrl(path: string): string {
   const base = configured.replace(/\/$/, '');
   return `${base}${path}`;
 }
+
+export async function authorizedJsonHeaders(): Promise<Record<string, string>> {
+  // Loaded on demand so dashboard render checks do not initialize the Firebase app.
+  const { auth } = await import('../firebase');
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Not authenticated');
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+}
