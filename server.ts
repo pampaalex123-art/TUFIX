@@ -120,7 +120,6 @@ export interface Worker {
   id: string;
   name: string;
   email: string;
-  password: string;
   service: ServiceCategory;
   jobTypes: string[];
   location: string;
@@ -139,8 +138,8 @@ export interface Worker {
   phoneNumber: PhoneNumber;
   paymentMethods?: PaymentMethods;
   verificationStatus: 'pending' | 'approved' | 'declined';
-  idPhotoUrl?: string;
-  selfiePhotoUrl?: string;
+  kycStoragePaths?: { id?: string; selfie?: string; idBack?: string };
+  kycSubmittedAt?: string;
   declineReason?: string;
   approvalDate?: string;
   adminApproverId?: string;
@@ -162,7 +161,6 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  password: string;
   location: string;
   coordinates?: Coordinates;
   avatarUrl: string;

@@ -26,9 +26,7 @@ export const addWorkerToSpreadsheet = async (worker: Worker): Promise<void> => {
     service_category: worker.service,
     signup_date: worker.signupDate,
     verification_status: 'pending',
-    // These fields will be empty until an admin takes action
-    id_photo_url: '',
-    selfie_photo_url: '',
+    kyc_submitted_at: '',
     approval_date: '',
     admin_approver: '',
   };
@@ -63,8 +61,7 @@ export const updateSpreadsheetVerificationStatus = async (worker: Worker): Promi
   // Map the updated data to the relevant spreadsheet headers.
   const payload = {
     worker_id: worker.id, // Key to find the row
-    id_photo_url: worker.idPhotoUrl,
-    selfie_photo_url: worker.selfiePhotoUrl,
+    kyc_submitted_at: worker.kycSubmittedAt || '',
     verification_status: worker.verificationStatus,
     // This field is used for both the approval and decline date.
     approval_date: worker.approvalDate, 

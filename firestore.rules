@@ -26,26 +26,76 @@ service cloud.firestore {
         || request.resource.data.verificationStatus == 'pending';
     }
 
-    // Photos may be attached only while verification stays pending.
-    // Changing verificationStatus (including to 'approved' or 'verified') is denied.
-    function verificationPhotosAllowed() {
+    // Plaintext passwords and KYC image bytes are not profile fields.
+    function noPlaintextSecrets() {
+      return !request.resource.data.keys().hasAny([
+        'password',
+        'credentialsHistory',
+        'idPhotoUrl',
+        'selfiePhotoUrl'
+      ]);
+    }
+
+    function ownedKycFile(path) {
+      return path is string
+        && path.matches('^kyc/' + request.auth.uid + '/(id|selfie|id-back)\\.(jpg|png|webp)$');
+    }
+
+    // Owners may record their own Storage paths. They cannot point at another account.
+    function kycPathsShapeOk() {
+      return !request.resource.data.keys().hasAny(['kycStoragePaths']) || (
+        request.resource.data.kycStoragePaths.keys().hasOnly(['id', 'selfie', 'idBack'])
+        && (!request.resource.data.kycStoragePaths.keys().hasAny(['id']) || ownedKycFile(request.resource.data.kycStoragePaths.id))
+        && (!request.resource.data.kycStoragePaths.keys().hasAny(['selfie']) || ownedKycFile(request.resource.data.kycStoragePaths.selfie))
+        && (!request.resource.data.kycStoragePaths.keys().hasAny(['idBack']) || ownedKycFile(request.resource.data.kycStoragePaths.idBack))
+      );
+    }
+
+    function kycMetadataOwned() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      return !changed.hasAny(['idPhotoUrl', 'selfiePhotoUrl'])
-        || (
-          request.resource.data.keys().hasAll(['verificationStatus'])
-          && request.resource.data.verificationStatus == 'pending'
-          && (
-            !resource.data.keys().hasAny(['verificationStatus'])
-            || resource.data.verificationStatus == 'pending'
-          )
-          && !changed.hasAny(['verificationStatus'])
-        );
+      return !changed.hasAny(['kycStoragePaths']) || kycPathsShapeOk();
     }
 
     function ownerProfileUpdateSafe() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      return !changed.hasAny(['userType', 'verificationStatus', 'rating', 'reviews', 'payoutDetails'])
-        && verificationPhotosAllowed();
+      return !changed.hasAny([
+          'userType',
+          'verificationStatus',
+          'rating',
+          'reviews',
+          'payoutDetails',
+          'password',
+          'credentialsHistory',
+          'idPhotoUrl',
+          'selfiePhotoUrl'
+        ])
+        && kycMetadataOwned();
+    }
+
+    function publicProfileSafe() {
+      return request.resource.data.keys().hasAll(['userType'])
+        && request.resource.data.userType in ['user', 'worker']
+        && !request.resource.data.keys().hasAny([
+          'email',
+          'phone',
+          'phoneNumber',
+          'dni',
+          'ci',
+          'idNumber',
+          'payoutDetails',
+          'paymentMethods',
+          'idPhotoUrl',
+          'selfiePhotoUrl',
+          'password',
+          'credentialsHistory',
+          'fcmToken',
+          'activeSessionId',
+          'kycStoragePaths',
+          'kycSubmittedAt',
+          'address',
+          'coordinates',
+          'location'
+        ]);
     }
 
     function workerIdSame() {
@@ -125,18 +175,27 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdmin() || (isOwner(userId) && publicUserTypeOnCreate());
-      allow update: if isAdmin() || (isOwner(userId) && ownerProfileUpdateSafe());
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if noPlaintextSecrets() && kycPathsShapeOk() && (isAdmin() || (isOwner(userId) && publicUserTypeOnCreate()));
+      allow update: if noPlaintextSecrets() && (isAdmin() || (isOwner(userId) && ownerProfileUpdateSafe()));
       allow delete: if isAdmin();
     }
 
     match /workers/{workerId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdmin()
-        || (isOwner(workerId) && publicUserTypeOnCreate() && workerVerificationOnCreateOk());
-      allow update: if isAdmin() || (isOwner(workerId) && ownerProfileUpdateSafe());
+      allow read: if isOwner(workerId) || isAdmin();
+      allow create: if noPlaintextSecrets() && kycPathsShapeOk() && (
+        isAdmin()
+        || (isOwner(workerId) && publicUserTypeOnCreate() && workerVerificationOnCreateOk())
+      );
+      allow update: if noPlaintextSecrets() && (isAdmin() || (isOwner(workerId) && ownerProfileUpdateSafe()));
       allow delete: if isAdmin();
+    }
+
+    // Signed-in directory. Unauthenticated landing does not subscribe to profiles.
+    match /publicProfiles/{uid} {
+      allow read: if isAuthenticated();
+      allow create, update: if publicProfileSafe() && (isAdmin() || isOwner(uid));
+      allow delete: if isAdmin() || isOwner(uid);
     }
 
     // Job documents store the client on `user.id` (and may also use userId/clientId).

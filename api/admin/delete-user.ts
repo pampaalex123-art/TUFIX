@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin';
+import { getAdminAuth, getAdminBucket, getAdminDb } from '../../lib/firebaseAdmin';
 import { applyCors, bearerToken } from '../../lib/http';
 import { hasAdminClaim } from '../../lib/security/adminClaim';
 
@@ -51,13 +51,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.log(`User ${uid} not in Firebase Auth or not found, skipping auth deletion`);
     }
 
-  // 2. Delete from Firestore
+  // 2. Delete the private profile, the public directory card, and KYC objects.
   try {
     await db.collection(collectionName).doc(uid).delete();
   } catch (fsError: any) {
-    // Firestore delete on a non-existent doc throws in some SDK versions
-  console.warn(`Firestore doc ${uid} not found, may already be deleted`);
-}
+    console.warn(`Firestore doc ${uid} not found, may already be deleted`);
+  }
+  try {
+    await db.collection('publicProfiles').doc(uid).delete();
+  } catch (fsError: any) {
+    console.warn(`publicProfiles/${uid} was not deleted: ${fsError?.message || fsError}`);
+  }
+  try {
+    await getAdminBucket().deleteFiles({ prefix: `kyc/${uid}/` });
+  } catch (storageError: any) {
+    console.warn(`KYC objects for ${uid} were not deleted: ${storageError?.message || storageError}`);
+  }
 
     // 3. Clean up related data
     const batch = db.batch();

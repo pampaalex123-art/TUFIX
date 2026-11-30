@@ -412,8 +412,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             last_login_date: worker.lastLoginDate,
             approval_date: worker.approvalDate || '',
             admin_approver_id: worker.adminApproverId || '',
-            id_photo_url: worker.idPhotoUrl || '',
-            selfie_photo_url: worker.selfiePhotoUrl || '',
+            kyc_submitted_at: worker.kycSubmittedAt || '',
         }));
         const csvData = convertToCSV(workersForExport);
         downloadCSV(csvData, `tufix_providers_${new Date().toISOString().split('T')[0]}.csv`);

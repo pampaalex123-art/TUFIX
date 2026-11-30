@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '../firebase';
 import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
 import { buildFilteredQuery, documentIdOrNull } from '../utils/firestoreSafe';
+import { profileWritePlan, publicProfileToUser, publicProfileToWorker } from '../lib/security/publicProfile';
 
 enum OperationType {
   CREATE = 'create',
@@ -55,12 +56,24 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
   throw new Error(JSON.stringify(errInfo));
 }
 
+export interface FirestoreCollectionOptions {
+  /** When false, do not subscribe and do not write. */
+  enabled?: boolean;
+  /** When false, the setter updates local state only. */
+  persist?: boolean;
+  /** When false, omitting an item does not delete its document. */
+  allowDelete?: boolean;
+  /** Map a publicProfiles document into the view model the dashboards already render. */
+  project?: 'worker' | 'user';
+}
+
 export function useFirestoreCollection<T extends { id: string }>(
   collectionName: string, 
   initialValue: T[],
   filterField?: string | string[],
   filterValue?: any,
-  queryType: 'and' | 'or' | 'single' = 'single'
+  queryType: 'and' | 'or' | 'single' = 'single',
+  options?: FirestoreCollectionOptions,
 ): [T[], (value: T[] | ((val: T[]) => T[])) => void] {
   const [data, setData] = useState<T[]>(initialValue);
   const [isAuthReady, setIsAuthReady] = useState(false);
@@ -76,10 +89,12 @@ export function useFirestoreCollection<T extends { id: string }>(
 
   const filterFieldSerialized = JSON.stringify(filterField);
   const filterValueSerialized = JSON.stringify(filterValue);
+  const enabled = options?.enabled !== false;
+  const project = options?.project;
 
   useEffect(() => {
     // 1. Listener Protection: Ensure auth is valid before starting
-    if (!isAuthReady || !user) {
+    if (!enabled || !isAuthReady || !user) {
       setData(initialValue);
       return;
     }
@@ -96,7 +111,12 @@ export function useFirestoreCollection<T extends { id: string }>(
     console.log(`Starting listener for ${collectionName} (User: ${user.uid})`);
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const items = snapshot.docs.map(doc => ({ ...doc.data() as T, id: doc.id }));
+      const items = snapshot.docs.map((snap) => {
+        const raw = { ...(snap.data() as Record<string, unknown>), id: snap.id };
+        if (project === 'worker') return publicProfileToWorker(raw) as unknown as T;
+        if (project === 'user') return publicProfileToUser(raw) as unknown as T;
+        return raw as T;
+      });
       setData(items);
     }, (error) => {
       // 2. Graceful Detach: Log and handle permission errors
@@ -117,16 +137,20 @@ export function useFirestoreCollection<T extends { id: string }>(
       console.log(`Unsubscribing from ${collectionName}`);
       unsubscribe();
     };
-  }, [collectionName, isAuthReady, user, filterFieldSerialized, filterValueSerialized, queryType]);
+  }, [collectionName, isAuthReady, user, filterFieldSerialized, filterValueSerialized, queryType, enabled, project]);
+
+  const persist = options?.persist !== false;
+  const allowDelete = options?.allowDelete !== false;
 
   const setValue = useCallback((value: T[] | ((val: T[]) => T[])) => {
-    if (!auth.currentUser) {
+    if (!auth.currentUser && persist) {
       console.warn('Cannot write to Firestore: User not authenticated.');
       return;
     }
 
     setData(prevData => {
       const newData = typeof value === 'function' ? (value as any)(prevData) : value;
+      if (!persist || !auth.currentUser) return newData;
       
       // Fire and forget the Firestore updates
       (async () => {
@@ -154,8 +178,11 @@ export function useFirestoreCollection<T extends { id: string }>(
                             itemData.receiverId === currentUser?.uid ||
                             itemData.user?.id === currentUser?.uid ||
                             itemData.raisedById === currentUser?.uid;
-            if (isAdmin || isOwner) {
+            if (allowDelete && (isAdmin || isOwner)) {
               batch.delete(doc(db, collectionName, itemId));
+              if (collectionName === 'users' || collectionName === 'workers') {
+                batch.delete(doc(db, 'publicProfiles', itemId));
+              }
             }
           });
 
@@ -179,7 +206,15 @@ export function useFirestoreCollection<T extends { id: string }>(
                               itemData.raisedById === currentUser?.uid;
 
               if (!prevItem || isOwner || isAdmin) {
-                batch.set(doc(db, collectionName, itemId), item);
+                if (collectionName === 'users' || collectionName === 'workers') {
+                  const plan = profileWritePlan(collectionName, itemId, item as unknown as Record<string, unknown>);
+                  // Merge so omitted secret fields are not rewritten and existing KYC bytes
+                  // stay put until the migration copies them to Storage.
+                  batch.set(doc(db, collectionName, itemId), plan.privateDoc, { merge: true });
+                  batch.set(doc(db, 'publicProfiles', itemId), plan.publicDoc);
+                } else {
+                  batch.set(doc(db, collectionName, itemId), item);
+                }
               }
             }
           });
@@ -194,7 +229,7 @@ export function useFirestoreCollection<T extends { id: string }>(
 
       return newData;
     });
-  }, [collectionName]);
+  }, [collectionName, persist, allowDelete]);
 
   return [data, setValue];
 }
