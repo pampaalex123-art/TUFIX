@@ -3,6 +3,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getAdminAuth, getAdminDb, getAdminMessaging } from '../../lib/firebaseAdmin';
 import { applyCors, bearerToken } from '../../lib/http';
 import { hasAdminClaim } from '../../lib/security/adminClaim';
+import { findAdminUid } from '../../lib/security/findAdmin';
 import {
   conversationParticipants,
   decideNotification,
@@ -20,6 +21,8 @@ export interface NotificationDeps {
   saveNotification: (notification: BuiltNotification & { id: string }) => Promise<void>;
   sendPush: (notification: BuiltNotification) => Promise<void>;
   now: () => number;
+  /** When the client does not know the admin uid, deliver admin templates to this account. */
+  findAdminUid?: () => Promise<string | null>;
 }
 
 export function productionNotificationDeps(): NotificationDeps {
@@ -68,6 +71,7 @@ export function productionNotificationDeps(): NotificationDeps {
         relatedEntityId: notification.relatedEntityId,
       });
     },
+    findAdminUid,
     sendPush: async (notification) => {
       let fcmToken: string | undefined;
       const userDoc = await db().collection('users').doc(notification.recipientId).get();
@@ -132,9 +136,17 @@ export async function handleSendNotification(
 
   const job = needsJob && jobId ? await deps.loadJob(jobId) : null;
   const invoice = template === 'invoice_sent' && entityId ? await deps.loadInvoice(entityId) : null;
-  const recipientIsAdmin = needsAdminRecipient && typeof body.recipientId === 'string'
-    ? await deps.recipientIsAdmin(body.recipientId)
+  let recipientId = body.recipientId;
+  let recipientIsAdmin = needsAdminRecipient && typeof recipientId === 'string'
+    ? await deps.recipientIsAdmin(recipientId)
     : false;
+  if (needsAdminRecipient && !recipientIsAdmin && deps.findAdminUid) {
+    const adminUid = await deps.findAdminUid();
+    if (adminUid) {
+      recipientId = adminUid;
+      recipientIsAdmin = true;
+    }
+  }
   const participants = (template === 'new_message' || template === 'support_requested') && entityId
     ? conversationParticipants(entityId)
     : null;
@@ -146,7 +158,7 @@ export async function handleSendNotification(
     template,
     message: Object.prototype.hasOwnProperty.call(body, 'message') ? body.message : undefined,
     detail: Object.prototype.hasOwnProperty.call(body, 'detail') ? body.detail : undefined,
-    recipientId: body.recipientId,
+    recipientId,
     jobId: body.jobId,
     entityId: body.entityId,
     job,

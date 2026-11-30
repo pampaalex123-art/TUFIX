@@ -116,11 +116,16 @@ export interface Coordinates {
   lng: number;
 }
 
+export interface KycStoragePaths {
+  id?: string;
+  selfie?: string;
+  idBack?: string;
+}
+
 export interface Worker {
   id: string;
   name: string;
   email: string;
-  password: string;
   service: ServiceCategory;
   jobTypes: string[];
   location: string;
@@ -139,8 +144,9 @@ export interface Worker {
   phoneNumber: PhoneNumber;
   paymentMethods?: PaymentMethods;
   verificationStatus: 'pending' | 'approved' | 'declined';
-  idPhotoUrl?: string;
-  selfiePhotoUrl?: string;
+  /** Storage paths under `kyc/{uid}/`. The image bytes are not on this document. */
+  kycStoragePaths?: KycStoragePaths;
+  kycSubmittedAt?: string;
   declineReason?: string;
   approvalDate?: string;
   adminApproverId?: string;
@@ -151,14 +157,12 @@ export interface Worker {
   has_completed_menu_onboarding?: boolean;
   certificates?: string[]; // Array of file URLs
   activeSessionId?: string;
-  credentialsHistory?: { email: string; password?: string; updatedAt: string }[];
 }
 
 export interface User {
   id: string;
   name: string;
   email: string;
-  password: string;
   location: string;
   coordinates?: Coordinates;
   avatarUrl: string;
@@ -169,13 +173,14 @@ export interface User {
   idNumber: string;
   phoneNumber: PhoneNumber;
   verificationStatus?: 'pending' | 'approved' | 'declined';
+  kycStoragePaths?: KycStoragePaths;
+  kycSubmittedAt?: string;
   country?: 'argentina' | 'bolivia';
   userType?: 'user' | 'admin';
   fcmToken?: string;
   has_completed_onboarding?: boolean;
   has_completed_menu_onboarding?: boolean;
   activeSessionId?: string;
-  credentialsHistory?: { email: string; password?: string; updatedAt: string }[];
 }
 
 export interface JobRequest {

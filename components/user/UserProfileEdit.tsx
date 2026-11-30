@@ -7,11 +7,12 @@ import { useToast } from '../common/Toast';
 interface UserProfileEditProps {
   user: User;
   onSave: (updatedUser: User) => void;
+  onVerifyIdentity?: () => void;
   onBack: () => void;
   t: (key: string) => string;
 }
 
-const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack, t }) => {
+const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onVerifyIdentity, onBack, t }) => {
   const { showLoading, resolveToast } = useToast();
   const [formData, setFormData] = useState<User>({
     ...user,
@@ -84,6 +85,15 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
       <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-lg p-8 space-y-8">
         <div>
           <h1 className="text-3xl font-bold text-slate-900 mb-8 border-b border-slate-200 pb-4">{t('edit_my_profile_user')}</h1>
+          {onVerifyIdentity && (
+            <button
+              type="button"
+              onClick={onVerifyIdentity}
+              className="mb-8 w-full rounded-lg border border-purple-200 bg-purple-50 py-3 text-sm font-semibold text-purple-700 hover:bg-purple-100"
+            >
+              Verificar identidad
+            </button>
+          )}
 
           {/* Avatar */}
           <div className="flex items-center space-x-6 mb-8">

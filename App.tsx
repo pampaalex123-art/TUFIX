@@ -38,6 +38,7 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } f
 import { getToken, onMessage } from 'firebase/messaging';
 import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, arrayUnion } from 'firebase/firestore';
 import { documentIdOrNull, filtersForSession, incomingCallQuery, withDocumentId } from './utils/firestoreSafe';
+import { jobUserSnapshot, profileWritePlan, stripSecretProfileFields } from './lib/security/publicProfile';
 import {
   dashboardScreenForRole,
   isDualRoleAccount,
@@ -51,6 +52,7 @@ import { DEFAULT_MARKET_COUNTRY, resolveSignupCountry } from './constants';
 import AiSupportBubble from './components/shared/AiSupportBubble';
 import { Content } from '@google/genai';
 import WorkerVerificationScreen from './components/worker/WorkerVerificationScreen';
+import UserIdVerificationModal from './components/user/UserIdVerificationModal';
 import VerificationPendingScreen from './components/auth/VerificationPendingScreen';
 import AdminWorkerVerificationScreen from './components/admin/AdminWorkerVerificationScreen';
 import ConfirmationPage from './components/shared/ConfirmationPage';
@@ -97,7 +99,8 @@ type View =
   | { screen: 'ADMIN_EDIT_TERMS' }
   | { screen: 'CLIENT_PROFILE_VIEW_BY_WORKER'; user: User; fromJob: JobRequest }
   | { screen: 'PASSWORD_RECOVERY' }
-  | { screen: 'WORKER_VERIFICATION'; workerId: string }
+  | { screen: 'WORKER_VERIFICATION'; workerId: string; phoneNumber: string }
+  | { screen: 'USER_ID_VERIFICATION' }
   | { screen: 'VERIFICATION_PENDING' }
   | { screen: 'NOTIFICATIONS' }
   | { screen: 'ADMIN_WORKER_VERIFICATION'; worker: Worker }
@@ -732,7 +735,20 @@ const AppInner: React.FC = () => {
   }, [view.screen, currentUser, userType]);
   
   const sessionFilters = filtersForSession(userType, currentUser?.id);
-  const [workers, setWorkers] = useFirestoreCollection<Worker>('workers', []);
+  const isAdminSession = userType === 'admin';
+  const directoryEnabled = userType === 'user' || userType === 'worker' || isAdminSession;
+  const [workers, setWorkers] = useFirestoreCollection<Worker>(
+    isAdminSession ? 'workers' : 'publicProfiles',
+    [],
+    isAdminSession ? undefined : 'userType',
+    isAdminSession ? undefined : 'worker',
+    'single',
+    {
+      enabled: directoryEnabled,
+      persist: isAdminSession,
+      project: isAdminSession ? undefined : 'worker',
+    },
+  );
   const [jobRequests, setJobRequests] = useFirestoreCollection<JobRequest>(
     'jobRequests',
     DUMMY_JOB_REQUESTS,
@@ -740,7 +756,18 @@ const AppInner: React.FC = () => {
     sessionFilters.jobRequests.value,
     sessionFilters.jobRequests.queryType,
   );
-  const [users, setUsers] = useFirestoreCollection<User>('users', DUMMY_USERS);
+  const [users, setUsers] = useFirestoreCollection<User>(
+    isAdminSession ? 'users' : 'publicProfiles',
+    DUMMY_USERS,
+    isAdminSession ? undefined : 'userType',
+    isAdminSession ? undefined : 'user',
+    'single',
+    {
+      enabled: directoryEnabled,
+      persist: isAdminSession,
+      project: isAdminSession ? undefined : 'user',
+    },
+  );
   const [notifications, setNotifications] = useFirestoreCollection<AppNotification>(
     'notifications',
     DUMMY_NOTIFICATIONS,
@@ -777,27 +804,15 @@ const AppInner: React.FC = () => {
     sessionFilters.disputes.value,
     sessionFilters.disputes.queryType,
   );
-  const [termsContentArr, setTermsContentArr] = useFirestoreCollection<{id: string, termsContent: string}>('systemConfig', [{id: 'termsAndServices', termsContent: 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.'}]);
-  const termsContent = termsContentArr[0]?.termsContent || '';
-  const setTermsContent = (newContent: string) => setTermsContentArr([{id: 'termsAndServices', termsContent: newContent}]);
+  const [termsContentArr, setTermsContentArr] = useFirestoreCollection<{id: string, termsContent?: string, adminUids?: string[]}>('systemConfig', [{id: 'termsAndServices', termsContent: 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.'}], undefined, undefined, 'single', { allowDelete: false });
+  const termsContent = termsContentArr.find((item) => item.id === 'termsAndServices')?.termsContent || '';
+  const setTermsContent = (newContent: string) => setTermsContentArr((prev) => {
+    const next = prev.map((item) => item.id === 'termsAndServices' ? { ...item, termsContent: newContent } : item);
+    if (next.some((item) => item.id === 'termsAndServices')) return next;
+    return [...next, { id: 'termsAndServices', termsContent: newContent }];
+  });
 
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
-
-  const updateCredentialsHistory = (oldUser: any, newUser: any) => {
-    const history = newUser.credentialsHistory || oldUser.credentialsHistory || [];
-    const hasEmailChanged = oldUser.email !== newUser.email;
-    const hasPasswordChanged = oldUser.password !== newUser.password;
-
-    if (hasEmailChanged || hasPasswordChanged || history.length === 0) {
-      const entry = {
-        email: newUser.email,
-        password: newUser.password,
-        updatedAt: new Date().toISOString()
-      };
-      return [...history, entry];
-    }
-    return history;
-  };
 
   const sendNotification = async (payload: {
     template: NotificationTemplateId;
@@ -840,8 +855,9 @@ const AppInner: React.FC = () => {
 
         // Sync profile data dynamically with local state and localStorage.
         // snapshot.id wins when the stored document body has no id.
-        const updatedUser = withDocumentId(data, snapshot.id) as (User | Worker) | null;
-        if (!updatedUser) return;
+        const loaded = withDocumentId(data, snapshot.id);
+        if (!loaded) return;
+        const updatedUser = stripSecretProfileFields(loaded as Record<string, unknown>) as unknown as User | Worker;
         // The dual-role profile document stays userType 'admin'. That field
         // must not replace the explicit session role or fill one in while
         // ROLE_SELECTOR is still open.
@@ -862,7 +878,8 @@ const AppInner: React.FC = () => {
   }, [currentUser?.id, currentSessionId, userType]);
 
   const adminUser = users.find(u => u.userType === 'admin' || u.email === 'alejandro.finochietti@yahoo.com.ar');
-  const currentAdminId = (currentUser?.email === 'alejandro.finochietti@yahoo.com.ar' || currentUser?.userType === 'admin' ? currentUser.id : null) || adminUser?.id || ADMIN_ID;
+  const routedAdminId = termsContentArr.find((item) => item.id === 'supportRouting')?.adminUids?.find((id) => typeof id === 'string' && id.trim());
+  const currentAdminId = (currentUser?.email === 'alejandro.finochietti@yahoo.com.ar' || currentUser?.userType === 'admin' ? currentUser.id : null) || routedAdminId || adminUser?.id || ADMIN_ID;
 
   const unreadNotificationsCount = currentUser 
     ? (notifications || []).filter(n => n.userId === currentUser.id && !n.isRead).length 
@@ -1044,7 +1061,6 @@ const AppInner: React.FC = () => {
             id: uid,
             name: (formData.email || '').split('@')[0], // Fallback name
             email: formData.email,
-            password: formData.password,
             location: '',
             avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
             signupDate: new Date().toISOString(),
@@ -1057,7 +1073,10 @@ const AppInner: React.FC = () => {
             country: DEFAULT_MARKET_COUNTRY,
             userType: 'user',
           };
-          await setDoc(userDocRef, user);
+          const plan = profileWritePlan('users', uid, user as unknown as Record<string, unknown>);
+          await setDoc(userDocRef, plan.privateDoc, { merge: true });
+          await setDoc(doc(db, 'publicProfiles', uid), plan.publicDoc);
+          user = plan.privateDoc as unknown as User;
         }
 
         const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
@@ -1100,7 +1119,6 @@ const AppInner: React.FC = () => {
             id: uid,
             name: (formData.email || '').split('@')[0], // Fallback name
             email: formData.email,
-            password: formData.password,
             service: ServiceCategory.HANDYMAN,
             jobTypes: ['General Repairs'],
             location: '',
@@ -1127,7 +1145,10 @@ const AppInner: React.FC = () => {
             country: DEFAULT_MARKET_COUNTRY,
             userType: 'worker',
           };
-          await setDoc(workerDocRef, worker);
+          const plan = profileWritePlan('workers', uid, worker as unknown as Record<string, unknown>);
+          await setDoc(workerDocRef, plan.privateDoc, { merge: true });
+          await setDoc(doc(db, 'publicProfiles', uid), plan.publicDoc);
+          worker = plan.privateDoc as unknown as Worker;
         }
 
         if (worker.verificationStatus === 'pending') {
@@ -1181,7 +1202,6 @@ const AppInner: React.FC = () => {
           id: uid,
           name: formData.name,
           email: formData.email,
-          password: formData.password,
           location: '',
           avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
           signupDate: new Date().toISOString(),
@@ -1194,9 +1214,10 @@ const AppInner: React.FC = () => {
           country: signupCountry,
           userType: 'user',
           activeSessionId: newSessionId,
-          credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
-        await setDoc(doc(db, 'users', uid), newUser);
+        const userPlan = profileWritePlan('users', uid, newUser as unknown as Record<string, unknown>);
+        await setDoc(doc(db, 'users', uid), userPlan.privateDoc, { merge: true });
+        await setDoc(doc(db, 'publicProfiles', uid), userPlan.publicDoc);
         setUsers(prev => [...prev, newUser]);
         setCurrentUser(newUser);
         const signupRole = sessionRoleForLogin({
@@ -1220,7 +1241,6 @@ const AppInner: React.FC = () => {
           id: uid,
           name: formData.name,
           email: formData.email,
-          password: formData.password,
           service: ServiceCategory.HANDYMAN,
           jobTypes: ['General Repairs'],
           location: '',
@@ -1247,16 +1267,21 @@ const AppInner: React.FC = () => {
           country: signupCountry,
           userType: 'worker',
           activeSessionId: newSessionId,
-          credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
-        await setDoc(doc(db, 'workers', uid), newWorker);
+        const workerPlan = profileWritePlan('workers', uid, newWorker as unknown as Record<string, unknown>);
+        await setDoc(doc(db, 'workers', uid), workerPlan.privateDoc, { merge: true });
+        await setDoc(doc(db, 'publicProfiles', uid), workerPlan.publicDoc);
         setWorkers(prev => [...prev, newWorker]);
         
         addWorkerToSpreadsheet(newWorker).catch(error => {
           console.error("Failed to add worker to spreadsheet:", error);
         });
         
-        setView({ screen: 'WORKER_VERIFICATION', workerId: newWorker.id });
+        setView({
+          screen: 'WORKER_VERIFICATION',
+          workerId: newWorker.id,
+          phoneNumber: `${formData.countryCode} ${formData.phoneNumber}`,
+        });
         return null;
       }
     } catch (err: any) {
@@ -1288,17 +1313,29 @@ const AppInner: React.FC = () => {
     setView({ screen: 'PASSWORD_RECOVERY' });
   };
 
-  const handleVerificationSubmit = (workerId: string, idPhotoUrl: string, selfiePhotoUrl: string) => {
-    let workerName = '';
-    setWorkers(prev => prev.map(w => {
-      if (w.id === workerId) {
-        workerName = w.name;
-        return { ...w, idPhotoUrl, selfiePhotoUrl };
-      }
-      return w;
-    }));
+  const handleVerificationSubmit = async (workerId: string, paths: { id: string; selfie: string }) => {
+    const kycSubmittedAt = new Date().toISOString();
+    await updateDoc(doc(db, 'workers', workerId), {
+      kycStoragePaths: { id: paths.id, selfie: paths.selfie },
+      kycSubmittedAt,
+    });
     void sendNotification({ template: 'worker_verification_submitted', recipientId: currentAdminId, entityId: workerId });
     setView({ screen: 'VERIFICATION_PENDING' });
+  };
+
+  const handleUserKycSubmit = async (paths: { id: string; idBack?: string; selfie: string }) => {
+    const userId = documentIdOrNull(currentUser?.id);
+    if (!userId) return;
+    await updateDoc(doc(db, 'users', userId), {
+      kycStoragePaths: {
+        id: paths.id,
+        selfie: paths.selfie,
+        ...(paths.idBack ? { idBack: paths.idBack } : {}),
+      },
+      kycSubmittedAt: new Date().toISOString(),
+    });
+    showToast('Documentos enviados para revisión', 'success');
+    setView({ screen: 'USER_DASHBOARD' });
   };
 
   const handleApproveWorker = (workerId: string) => {
@@ -1382,7 +1419,7 @@ const AppInner: React.FC = () => {
   const handleBookingSubmit = async (details: { worker: Worker; date: string; time: string; description: string; location: string; coordinates: Coordinates; }) => {
     const newJob: JobRequest = {
       id: `job-${Date.now()}`,
-      user: currentUser as User,
+      user: jobUserSnapshot(currentUser as unknown as Record<string, unknown>) as unknown as User,
       workerId: details.worker.id,
       service: details.worker.service,
       description: details.description,
@@ -1638,17 +1675,16 @@ const AppInner: React.FC = () => {
         showToast(`No se pudo actualizar el email en Auth: ${err.message}`, 'error');
       }
     }
-    const oldWorker = workers.find(w => w.id === updatedWorker.id) || currentUser;
-    const history = updateCredentialsHistory(oldWorker || {}, updatedWorker);
-    updatedWorker.credentialsHistory = history;
-
-    setWorkers(prev => prev.map(w => w.id === updatedWorker.id ? updatedWorker : w));
+    const workerPlan = profileWritePlan('workers', updatedWorker.id, updatedWorker as unknown as Record<string, unknown>);
+    const savedWorker = workerPlan.privateDoc as unknown as Worker;
+    setWorkers(prev => prev.map(w => w.id === savedWorker.id ? savedWorker : w));
     try {
-      await setDoc(doc(db, 'workers', updatedWorker.id), updatedWorker);
+      await setDoc(doc(db, 'workers', savedWorker.id), workerPlan.privateDoc, { merge: true });
+      await setDoc(doc(db, 'publicProfiles', savedWorker.id), workerPlan.publicDoc);
     } catch (err: any) {
       console.error('Failed to save worker profile to Firestore:', err);
     }
-    setCurrentUser(updatedWorker);
+    setCurrentUser(savedWorker);
     setView({ screen: 'WORKER_DASHBOARD' });
     showToast(t('profile updated successfully'), 'success');
   };
@@ -1663,17 +1699,16 @@ const AppInner: React.FC = () => {
         showToast(`No se pudo actualizar el email en Auth: ${err.message}`, 'error');
       }
     }
-    const oldUser = users.find(u => u.id === updatedUser.id) || currentUser;
-    const history = updateCredentialsHistory(oldUser || {}, updatedUser);
-    updatedUser.credentialsHistory = history;
-
-    setUsers(prev => prev.map(u => u.id === updatedUser.id ? updatedUser : u));
+    const userPlan = profileWritePlan('users', updatedUser.id, updatedUser as unknown as Record<string, unknown>);
+    const savedUser = userPlan.privateDoc as unknown as User;
+    setUsers(prev => prev.map(u => u.id === savedUser.id ? savedUser : u));
     try {
-      await setDoc(doc(db, 'users', updatedUser.id), updatedUser);
+      await setDoc(doc(db, 'users', savedUser.id), userPlan.privateDoc, { merge: true });
+      await setDoc(doc(db, 'publicProfiles', savedUser.id), userPlan.publicDoc);
     } catch (err: any) {
       console.error('Failed to save user profile to Firestore:', err);
     }
-    setCurrentUser(updatedUser);
+    setCurrentUser(savedUser);
     setView({ screen: 'USER_DASHBOARD' });
     showToast(t('profile updated successfully'), 'success');
   };
@@ -1715,7 +1750,7 @@ const AppInner: React.FC = () => {
       }
       const worker = workers.find(w => w.id === notification.relatedEntityId);
       if (worker) {
-        if (worker.verificationStatus === 'pending' && worker.idPhotoUrl) {
+        if (worker.verificationStatus === 'pending' && (worker.kycStoragePaths?.id || worker.kycSubmittedAt)) {
           setView({ screen: 'ADMIN_WORKER_VERIFICATION', worker });
         } else {
           setView({ screen: 'ADMIN_WORKER_PROFILE', worker });
@@ -2432,13 +2467,19 @@ const AppInner: React.FC = () => {
             t={t}
         />;
       case 'WORKER_VERIFICATION':
-        const worker = workers.find(w => w.id === view.workerId);
         return <WorkerVerificationScreen 
             workerId={view.workerId}
-            phoneNumber={worker ? `${worker.phoneNumber.code} ${worker.phoneNumber.number}` : ''}
+            phoneNumber={view.phoneNumber}
             onSubmit={handleVerificationSubmit}
             onBack={() => setView({ screen: 'AUTH' })}
             t={t}
+        />;
+      case 'USER_ID_VERIFICATION':
+        if (!currentUser) return <div>Iniciá sesión para verificar tu identidad.</div>;
+        return <UserIdVerificationModal
+            userId={currentUser.id}
+            onSubmit={handleUserKycSubmit}
+            onClose={() => setView({ screen: 'USER_PROFILE_EDIT' })}
         />;
       case 'VERIFICATION_PENDING':
         return <VerificationPendingScreen 
@@ -2532,6 +2573,7 @@ const AppInner: React.FC = () => {
         return <UserProfileEdit
             user={currentUser as User}
             onSave={handleSaveUserProfile}
+            onVerifyIdentity={() => setView({ screen: 'USER_ID_VERIFICATION' })}
             onBack={() => setView({ screen: 'USER_DASHBOARD' })}
             t={t}
         />
