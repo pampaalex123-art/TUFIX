@@ -32,8 +32,10 @@
     "index.tsx",
     "firebase.ts",
     "types.ts",
+    "api/**/*",
     "components/**/*",
     "hooks/**/*",
+    "lib/**/*",
     "services/**/*",
     "utils/**/*",
     "scripts/**/*"
