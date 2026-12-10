@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { MercadoPagoConfig, Payment } from 'mercadopago';
-import { splitPayout } from '../../utils/platformFee';
-import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin';
-import { applyCors, bearerToken } from '../../lib/http';
-import { hasAdminClaim } from '../../lib/security/adminClaim';
+import { splitPayout } from '../../utils/platformFee.js';
+import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin.js';
+import { applyCors, bearerToken } from '../../lib/http.js';
+import { hasAdminClaim } from '../../lib/security/adminClaim.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyCors(req, res, ['POST', 'OPTIONS']);
@@ -20,7 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const auth = getAdminAuth();
 
     const decodedToken = await auth.verifyIdToken(idToken);
-    if (!hasAdminClaim(decodedToken)) return res.status(403).json({ error: 'Forbidden: Admins only' });
+    if (!hasAdminClaim(decodedToken as { admin?: unknown })) return res.status(403).json({ error: 'Forbidden: Admins only' });
 
     const { jobId, action } = req.body; // action: 'approve' or 'reject'
     if (!jobId || !action) return res.status(400).json({ error: 'jobId and action are required' });

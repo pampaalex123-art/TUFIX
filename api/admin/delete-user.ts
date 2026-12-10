@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin';
-import { applyCors, bearerToken } from '../../lib/http';
-import { hasAdminClaim } from '../../lib/security/adminClaim';
+import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin.js';
+import { applyCors, bearerToken } from '../../lib/http.js';
+import { hasAdminClaim } from '../../lib/security/adminClaim.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   applyCors(req, res, ['POST', 'OPTIONS']);
@@ -18,7 +18,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const auth = getAdminAuth();
 
     const decodedToken = await auth.verifyIdToken(idToken);
-    if (!hasAdminClaim(decodedToken)) {
+    if (!hasAdminClaim(decodedToken as { admin?: unknown })) {
       return res.status(403).json({ error: 'Forbidden: Only admins can delete users' });
     }
 

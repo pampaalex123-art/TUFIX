@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import Stripe from 'stripe';
 import { initializeApp, getApps, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { LAUNCH_PROMO_WAIVE_PLATFORM_FEE } from '../../utils/platformFee';
+import { LAUNCH_PROMO_WAIVE_PLATFORM_FEE } from '../../utils/platformFee.js';
 
 const initFirebase = () => {
   if (!getApps().length) {

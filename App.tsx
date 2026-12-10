@@ -49,7 +49,6 @@ import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates, CallSession } from './types';
 import { DEFAULT_MARKET_COUNTRY, resolveSignupCountry } from './constants';
 import AiSupportBubble from './components/shared/AiSupportBubble';
-import { Content } from '@google/genai';
 import WorkerVerificationScreen from './components/worker/WorkerVerificationScreen';
 import VerificationPendingScreen from './components/auth/VerificationPendingScreen';
 import AdminWorkerVerificationScreen from './components/admin/AdminWorkerVerificationScreen';
@@ -224,6 +223,7 @@ const AppInner: React.FC = () => {
   const [userType, setUserType] = useLocalStorage<UserType | null>('userType_v5', null);
   const [currentSessionId, setCurrentSessionId] = useLocalStorage<string | null>('activeSessionId_v5', null);
   const [view, setView] = useState<View>({ screen: 'AUTH' });
+  const [supportAdminId, setSupportAdminId] = useState<string | null>(null);
 
   // A restored currentUser_v5 document can be missing `id` (the field is dropped when it
   // was undefined). Fill it from the signed-in Firebase uid, which is the Firestore doc id,
@@ -2052,35 +2052,6 @@ const AppInner: React.FC = () => {
     showToast(t('terms and services updated successfully'), 'success');
   };
 
-  const handleRequestHumanSupport = (chatHistory: Content[]) => {
-    if (!currentUser) return;
-
-    const conversationId = `conv_${[currentUser.id, currentAdminId].sort().join('_')}`;
-
-    // Transform chat history and prepend it to the conversation
-    const newMessages: Message[] = chatHistory.map((content, index) => {
-        const senderId = content.role === 'user' ? currentUser.id : currentAdminId;
-        const receiverId = content.role === 'user' ? currentAdminId : currentUser.id;
-        return {
-            id: `support-msg-${Date.now()}-${index}`,
-            senderId: senderId,
-            receiverId: receiverId,
-            text: content.parts[0].text,
-            timestamp: new Date(Date.now() + index).toISOString(), // ensure unique timestamps for sorting
-            isRead: senderId === currentUser.id, // User's own messages are "read"
-        };
-    });
-
-    setMessages(prev => [...prev, ...newMessages]);
-
-    // Create notification for admin via sendNotification API
-    void sendNotification({ template: 'support_requested', recipientId: currentAdminId, entityId: conversationId });
-
-    // Alert user and redirect to conversation
-    showToast(t('you have been connected to a live support agent'), 'success');
-    setView({ screen: 'MESSAGING', conversationId, backView: view });
-  };
-
   const allWorkers = workers; // Pass all workers to UserDashboard
 
   const handleDeleteUser = async (userToDelete: User) => {
@@ -2538,7 +2509,12 @@ const AppInner: React.FC = () => {
       case 'MESSAGING': {
         const conversationParticipants = view.conversationId.replace('conv_', '').split('_');
         const otherParticipantId = conversationParticipants.find(id => id !== currentUser!.id && id !== 'admin-1' && id !== currentAdminId) || conversationParticipants.find(id => id !== currentUser!.id);
-        const allUsersAndWorkers = [...users, ...workers, {id: currentAdminId, name: 'Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}, {id: 'admin-1', name: 'Support', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin'}];
+        const supportIds = [currentAdminId, 'admin-1', supportAdminId].filter((id): id is string => !!id);
+        const allUsersAndWorkers = [
+          ...users,
+          ...workers,
+          ...supportIds.map((id) => ({ id, name: 'Soporte TUFIX', avatarUrl: 'https://picsum.photos/seed/admin/200', userType: 'admin' as const })),
+        ];
         const otherParticipant = allUsersAndWorkers.find(p => p.id === otherParticipantId);
         if(!otherParticipant) return <div>Participant not found.</div>;
         
@@ -2856,16 +2832,15 @@ const AppInner: React.FC = () => {
         }}
       />
       {userType !== 'admin' && (
-        <AiSupportBubble 
-          t={t} 
-          onRequestHumanSupport={handleRequestHumanSupport} 
-          currentUser={currentUser} 
-          userType={userType} 
-          jobRequests={jobRequests} 
-          transactions={transactions} 
-          workers={workers} 
-          users={users}
-          simple={true}
+        <AiSupportBubble
+          t={t}
+          currentUser={currentUser}
+          userType={userType}
+          humanMessages={messages}
+          onOpenHumanThread={(conversationId, adminUid) => {
+            setSupportAdminId(adminUid);
+            setView({ screen: 'MESSAGING', conversationId, backView: view });
+          }}
         />
       )}
       {renderCallOverlay()}

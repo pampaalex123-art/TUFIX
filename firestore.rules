@@ -264,6 +264,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // In-app support. The signed-in user can read only the ticket whose id is their uid.
+    // The Admin SDK (api/support) is the only writer. This block is additive for PR #7.
+    match /supportTickets/{ticketId} {
+      allow read: if isOwner(ticketId) && resource.data.userId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
     match /calls/{callId} {
       allow read: if isAuthenticated() && (resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
       allow create: if isAuthenticated() && (request.resource.data.callerId == request.auth.uid || isAdmin());

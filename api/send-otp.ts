@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
-import { getAdminAuth, getAdminDb } from '../lib/firebaseAdmin';
-import { applyCors, bearerToken } from '../lib/http';
+import { getAdminAuth, getAdminDb } from '../lib/firebaseAdmin.js';
+import { applyCors, bearerToken } from '../lib/http.js';
 import {
   argentinaEnabledFromEnv,
   buildOtpChallenge,
@@ -10,7 +10,7 @@ import {
   validatePhone,
   type OtpChallenge,
   type RateWindow,
-} from '../lib/security/otp';
+} from '../lib/security/otp.js';
 
 export interface SendOtpDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string }>;
