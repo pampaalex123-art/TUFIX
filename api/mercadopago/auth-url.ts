@@ -1,14 +1,14 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin';
-import { applyCors, bearerToken, firstQueryValue } from '../../lib/http';
-import { hasAdminClaim } from '../../lib/security/adminClaim';
+import { getAdminAuth, getAdminDb } from '../../lib/firebaseAdmin.js';
+import { applyCors, bearerToken, firstQueryValue } from '../../lib/http.js';
+import { hasAdminClaim } from '../../lib/security/adminClaim.js';
 import {
   authorizeOAuthStart,
   buildOAuthState,
   createOAuthNonce,
   mercadoPagoAuthorizationUrl,
   type OAuthStateRecord,
-} from '../../lib/security/oauthState';
+} from '../../lib/security/oauthState.js';
 
 export interface AuthUrlDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;

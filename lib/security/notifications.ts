@@ -1,4 +1,4 @@
-import { isNotificationTemplate, type NotificationTemplateId } from '../../utils/notificationTemplates';
+import { isNotificationTemplate, type NotificationTemplateId } from '../../utils/notificationTemplates.js';
 
 export type StoredNotificationType =
   | 'new_job'

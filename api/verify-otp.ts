@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminAuth, getAdminDb } from '../lib/firebaseAdmin';
-import { applyCors, bearerToken } from '../lib/http';
+import { getAdminAuth, getAdminDb } from '../lib/firebaseAdmin.js';
+import { applyCors, bearerToken } from '../lib/http.js';
 import {
   argentinaEnabledFromEnv,
   challengeForCaller,
@@ -8,7 +8,7 @@ import {
   otpVerifyError,
   validatePhone,
   type OtpChallenge,
-} from '../lib/security/otp';
+} from '../lib/security/otp.js';
 
 export interface VerifyOtpDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string }>;

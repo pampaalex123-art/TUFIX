@@ -1,13 +1,13 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminDb } from '../../lib/firebaseAdmin';
-import { firstQueryValue } from '../../lib/http';
+import { getAdminDb } from '../../lib/firebaseAdmin.js';
+import { firstQueryValue } from '../../lib/http.js';
 import {
   isOAuthNonce,
   oauthTokenWriteTarget,
   outcomeFromStoredState,
   type OAuthConsumeResult,
   type OAuthStateRecord,
-} from '../../lib/security/oauthState';
+} from '../../lib/security/oauthState.js';
 
 export interface MercadoPagoTokens {
   accessToken: string;

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { MercadoPagoConfig, Preference } from 'mercadopago';
-import { marketplaceFee } from '../../utils/platformFee';
+import { marketplaceFee } from '../../utils/platformFee.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Enable CORS
