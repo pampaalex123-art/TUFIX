@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Worker, User, DayOfWeek, JobRequest, Coordinates } from '../../types';
-import { appLocale, formatTime12hr, generateTimeSlots, toLocalDateString } from '../../utils/time';
+import { Worker, User, JobRequest, Coordinates } from '../../types';
+import { appLocale, formatTime12hr, generateSlotsForDate, toLocalDateString, workerHasSlotsOnDate } from '../../utils/time';
 import { formatCurrency } from '../../constants';
 import LocationPicker from '../shared/LocationPicker';
 import { useDialog } from '../common/Dialog';
@@ -14,7 +14,6 @@ interface BookingScreenProps {
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }
 
-const DAYS_OF_WEEK: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const isSameDay = (d1: Date, d2: Date | null) => {
     if (!d2) return false;
@@ -22,15 +21,6 @@ const isSameDay = (d1: Date, d2: Date | null) => {
 };
 
 const formatDateForInput = (date: Date): string => toLocalDateString(date);
-
-const getDayAvailability = (worker: Worker, date: Date): { start: string; end: string } | null => {
-    const dateString = formatDateForInput(date);
-    const dayOfWeek = DAYS_OF_WEEK[date.getDay()];
-    if (worker.availabilityOverrides && worker.availabilityOverrides[dateString] !== undefined) {
-      return worker.availabilityOverrides[dateString];
-    }
-    return worker.availability?.[dayOfWeek] ?? null;
-};
 
 
 const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobRequests, onBack, onSubmit, t }) => {
@@ -46,22 +36,17 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
     if (!selectedDate) return [];
 
     const dateString = formatDateForInput(selectedDate);
-    const dayAvailability = getDayAvailability(worker, selectedDate);
+    const allPossibleSlots = generateSlotsForDate(worker.availability, worker.availabilityOverrides, selectedDate);
 
-    if (dayAvailability) {
-      const allPossibleSlots = generateTimeSlots(dayAvailability.start, dayAvailability.end);
-      
-      const bookedTimes = (allJobRequests || [])
-        .filter(job => 
-            job.workerId === worker.id && 
-            job.date === dateString && 
-            (job.status === 'pending' || job.status === 'accepted')
-        )
-        .map(job => job.time);
-      
-      return allPossibleSlots.filter(slot => !bookedTimes.includes(slot));
-    }
-    return [];
+    const bookedTimes = (allJobRequests || [])
+      .filter(job => 
+          job.workerId === worker.id && 
+          job.date === dateString && 
+          (job.status === 'pending' || job.status === 'accepted')
+      )
+      .map(job => job.time);
+    
+    return allPossibleSlots.filter(slot => !bookedTimes.includes(slot));
   }, [selectedDate, worker, allJobRequests]);
 
   const calendarGrid = useMemo(() => {
@@ -139,7 +124,7 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
                     <div className="grid grid-cols-7 gap-1">
                         {calendarGrid.map(({ date, isCurrentMonth }, index) => {
                              const isPast = isDateInPast(date);
-                             const isUnavailable = !getDayAvailability(worker, date);
+                             const isUnavailable = !workerHasSlotsOnDate(worker.availability, worker.availabilityOverrides, date);
                              const isSelected = isSameDay(date, selectedDate);
                              const isDisabled = !isCurrentMonth || isPast || isUnavailable;
                              let dayClasses = "w-8 h-8 sm:w-10 sm:h-10 mx-auto flex items-center justify-center rounded-lg text-xs sm:text-sm transition-colors ";

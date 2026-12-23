@@ -6,6 +6,7 @@ import { JOB_TYPE_OPTIONS, CURRENCIES, ARGENTINA_ENABLED, inferMarketplaceCountr
 import { Language } from '../shared/LoginScreen';
 import MercadoPagoConnect from './MercadoPagoConnect';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
+import { toLocalDateString } from '../../utils/time';
 
 // --- Types & Constants ---
 const DAYS_OF_WEEK: DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -36,7 +37,7 @@ const EditOverrideModal: React.FC<{
 
     const handleSave = () => {
         const newOverride = status === 'available' ? { start: startTime, end: endTime } : null;
-        onSave(date.toISOString().split('T')[0], newOverride);
+        onSave(toLocalDateString(date), newOverride);
     };
 
     return (
@@ -133,7 +134,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
 
 
   const getDayAvailabilityStatus = (date: Date): { isOverride: boolean; } => {
-    const dateString = date.toISOString().split('T')[0];
+    const dateString = toLocalDateString(date);
     return { isOverride: formData.availabilityOverrides?.[dateString] !== undefined };
   };
 
@@ -639,7 +640,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
     {modalDate && (
         <EditOverrideModal 
             date={modalDate}
-            override={formData.availabilityOverrides?.[modalDate.toISOString().split('T')[0]]}
+            override={formData.availabilityOverrides?.[toLocalDateString(modalDate)]}
             onClose={() => setModalDate(null)}
             onSave={handleSaveOverride}
             t={t}

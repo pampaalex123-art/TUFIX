@@ -82,10 +82,17 @@ function asId(value: unknown): string | null {
   return trimmed;
 }
 
-function safeService(service: string | null | undefined): string | null {
+const SAFE_SERVICE_MAX = 80;
+const SAFE_SERVICE_PATTERN = /^[\p{L}][\p{L}\p{N} /&().,'\-]{0,79}$/u;
+
+export function safeService(service: string | null | undefined): string | null {
   if (!service) return null;
-  if (!/^[A-Za-z][A-Za-z0-9 &-]{0,40}$/.test(service)) return null;
-  return service;
+  if (typeof service !== 'string') return null;
+  if (/[\u0000-\u001F\u007F<>]/.test(service)) return null;
+  const trimmed = service.trim();
+  if (!trimmed || trimmed.length > SAFE_SERVICE_MAX) return null;
+  if (!SAFE_SERVICE_PATTERN.test(trimmed)) return null;
+  return trimmed;
 }
 
 function serviceSuffix(job: JobSnapshot | null | undefined): string {

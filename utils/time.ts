@@ -1,11 +1,17 @@
 // FIX: Replaced placeholder content with concrete utility functions.
 
+import type { Availability, DayOfWeek } from '../types';
+
 const MINUTE = 60;
 const HOUR = MINUTE * 60;
 const DAY = HOUR * 24;
 const WEEK = DAY * 7;
 const MONTH = DAY * 30;
 const YEAR = DAY * 365;
+const DAY_MINUTES = 24 * 60;
+const DAYS_OF_WEEK: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export type TimeWindow = { start: string; end: string };
 
 export function readAppLanguage(): 'en' | 'es' {
   try {
@@ -47,6 +53,9 @@ export const toLocalDateString = (date: Date): string => {
   return `${year}-${month}-${day}`;
 };
 
+export const addLocalDays = (date: Date, days: number): Date =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+
 export const formatTime12hr = (time24: string, language?: string): string => {
   if (!time24) return '';
   const [hours, minutes] = time24.split(':');
@@ -57,22 +66,171 @@ export const formatTime12hr = (time24: string, language?: string): string => {
   return `${formattedHour}:${minutes} ${suffix}`;
 };
 
+export const parseClockMinutes = (value: string): number | null => {
+  if (!value) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return null;
+  if (hours === 24 && minutes === 0) return DAY_MINUTES;
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return hours * 60 + minutes;
+};
+
+export const isOvernightWindow = (start: string, end: string): boolean => {
+  const startMinutes = parseClockMinutes(start);
+  const endMinutes = parseClockMinutes(end);
+  if (startMinutes === null || endMinutes === null) return false;
+  return endMinutes <= startMinutes;
+};
+
+const formatSlot = (totalMinutes: number): string => {
+  const wrapped = ((totalMinutes % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
+  const hour = Math.floor(wrapped / 60);
+  const minute = wrapped % 60;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+};
+
 export const generateTimeSlots = (start: string, end: string, duration: number = 60): string[] => {
   const slots: string[] = [];
-  if (!start || !end) return slots;
-  
-  const [startHour, startMinute] = start.split(':').map(Number);
-  const [endHour, endMinute] = end.split(':').map(Number);
+  if (!start || !end || !Number.isFinite(duration) || duration <= 0) return slots;
 
-  const endTotalMinutes = endHour * 60 + endMinute;
-  
-  let currentTotalMinutes = startHour * 60 + startMinute;
+  const startMinutes = parseClockMinutes(start);
+  const endMinutes = parseClockMinutes(end);
+  if (startMinutes === null || endMinutes === null) return slots;
 
-  while (currentTotalMinutes < endTotalMinutes) {
-    const currentHour = Math.floor(currentTotalMinutes / 60);
-    const currentMinute = currentTotalMinutes % 60;
-    slots.push(`${String(currentHour).padStart(2, '0')}:${String(currentMinute).padStart(2, '0')}`);
+  // Overnight windows (end <= start) wrap past midnight. Equal start/end is treated as 24h.
+  const endExclusive = endMinutes <= startMinutes ? endMinutes + DAY_MINUTES : endMinutes;
+  const maxSlots = Math.ceil(DAY_MINUTES / duration) + 1;
+  let currentTotalMinutes = startMinutes;
+  let guard = 0;
+
+  while (currentTotalMinutes < endExclusive && guard < maxSlots) {
+    slots.push(formatSlot(currentTotalMinutes));
     currentTotalMinutes += duration;
+    guard += 1;
   }
   return slots;
+};
+
+export const resolveDayAvailability = (
+  availability: Availability | undefined,
+  overrides: { [date: string]: TimeWindow | null } | undefined,
+  date: Date,
+): TimeWindow | null => {
+  const dateString = toLocalDateString(date);
+  if (overrides && Object.prototype.hasOwnProperty.call(overrides, dateString)) {
+    return overrides[dateString];
+  }
+  if (!availability) return null;
+  return availability[DAYS_OF_WEEK[date.getDay()]] ?? null;
+};
+
+const slotsOnStartDate = (window: TimeWindow, duration: number): string[] => {
+  const slots = generateTimeSlots(window.start, window.end, duration);
+  if (!isOvernightWindow(window.start, window.end)) return slots;
+  const startMinutes = parseClockMinutes(window.start);
+  if (startMinutes === null) return [];
+  // Keep the evening portion on the start date. After-midnight slots belong to the next local date.
+  // A 24h window that starts at 00:00 still keeps every slot on that date.
+  if (startMinutes === 0 && parseClockMinutes(window.end) === 0) return slots;
+  return slots.filter((slot) => {
+    const minutes = parseClockMinutes(slot);
+    return minutes !== null && minutes >= startMinutes;
+  });
+};
+
+const spilloverSlotsFromPreviousDay = (window: TimeWindow, duration: number): string[] => {
+  if (!isOvernightWindow(window.start, window.end)) return [];
+  const startMinutes = parseClockMinutes(window.start);
+  const endMinutes = parseClockMinutes(window.end);
+  if (startMinutes === null || endMinutes === null) return [];
+  if (startMinutes === 0 && endMinutes === 0) return [];
+  return generateTimeSlots(window.start, window.end, duration).filter((slot) => {
+    const minutes = parseClockMinutes(slot);
+    return minutes !== null && minutes < endMinutes;
+  });
+};
+
+export const generateSlotsForDate = (
+  availability: Availability | undefined,
+  overrides: { [date: string]: TimeWindow | null } | undefined,
+  date: Date,
+  duration: number = 60,
+): string[] => {
+  const today = resolveDayAvailability(availability, overrides, date);
+  const slots = new Set<string>();
+
+  const dateString = toLocalDateString(date);
+  const todayIsExplicitDayOff = Boolean(
+    overrides && Object.prototype.hasOwnProperty.call(overrides, dateString) && overrides[dateString] === null,
+  );
+  if (todayIsExplicitDayOff) return [];
+
+  if (today) {
+    slotsOnStartDate(today, duration).forEach((slot) => slots.add(slot));
+  }
+
+  const previousDate = addLocalDays(date, -1);
+  const previousOverrideKey = toLocalDateString(previousDate);
+  const previousIsExplicitDayOff = Boolean(
+    overrides && Object.prototype.hasOwnProperty.call(overrides, previousOverrideKey) && overrides[previousOverrideKey] === null,
+  );
+  if (!previousIsExplicitDayOff) {
+    const previous = resolveDayAvailability(availability, overrides, previousDate);
+    if (previous) {
+      spilloverSlotsFromPreviousDay(previous, duration).forEach((slot) => slots.add(slot));
+    }
+  }
+
+  return Array.from(slots).sort();
+};
+
+export const workerHasSlotsOnDate = (
+  availability: Availability | undefined,
+  overrides: { [date: string]: TimeWindow | null } | undefined,
+  date: Date,
+): boolean => generateSlotsForDate(availability, overrides, date).length > 0;
+
+export const calendarHoursForWindows = (windows: Array<TimeWindow | null | undefined>): number[] => {
+  const daytime = Array.from({ length: 17 }, (_, i) => i + 6);
+  const needsFullDay = windows.some((window) => {
+    if (!window) return false;
+    const startMinutes = parseClockMinutes(window.start);
+    const endMinutes = parseClockMinutes(window.end);
+    if (startMinutes === null || endMinutes === null) return false;
+    if (endMinutes <= startMinutes) return true;
+    return startMinutes < 6 * 60 || endMinutes > 22 * 60;
+  });
+  return needsFullDay ? Array.from({ length: 24 }, (_, i) => i) : daytime;
+};
+
+export const windowSegmentsForDay = (
+  window: TimeWindow | null,
+  previousWindow: TimeWindow | null,
+): TimeWindow[] => {
+  const segments: TimeWindow[] = [];
+  if (previousWindow && isOvernightWindow(previousWindow.start, previousWindow.end)) {
+    const endMinutes = parseClockMinutes(previousWindow.end);
+    if (endMinutes !== null && endMinutes > 0) {
+      segments.push({ start: '00:00', end: previousWindow.end });
+    }
+  }
+  if (window) {
+    if (isOvernightWindow(window.start, window.end)) {
+      const startMinutes = parseClockMinutes(window.start);
+      const endMinutes = parseClockMinutes(window.end);
+      if (startMinutes === 0 && endMinutes === 0) {
+        segments.push({ start: '00:00', end: '23:59' });
+      } else {
+        if (startMinutes !== null && startMinutes < DAY_MINUTES) {
+          segments.push({ start: window.start, end: '23:59' });
+        }
+      }
+    } else {
+      segments.push(window);
+    }
+  }
+  return segments;
 };
