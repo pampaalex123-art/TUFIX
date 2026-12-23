@@ -101,7 +101,7 @@ const Header: React.FC<HeaderProps> = ({ user, userType, onLogout, onSwitchRole,
               </button>
             )}
             {user && (
-              <button onClick={onLogout} className="text-xs font-bold text-black hover:text-purple-600 transition-colors uppercase tracking-widest">
+              <button onClick={onLogout} className="text-xs font-bold text-black hover:text-purple-600 transition-colors tracking-wide">
                 {t('logout')}
               </button>
             )}

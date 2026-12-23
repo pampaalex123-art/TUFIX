@@ -6,6 +6,7 @@ import ConfirmAndPayModal from '../new/ConfirmAndPayModal';
 import JobProgressSidebar from '../new/JobProgressSidebar';
 import LocationDisplay from '../shared/LocationDisplay';
 import { Star } from 'lucide-react';
+import { appLocale } from '../../utils/time';
 import { useDialog } from '../common/Dialog';
 
 
@@ -79,15 +80,17 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
         <div className="flex items-center gap-2 mb-3">
           <button
             onClick={() => setShowPastJobs(false)}
-            className={`flex-1 py-2 rounded-lg font-semibold text-sm transition ${!showPastJobs ? 'bg-purple-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+            className={`flex-1 py-2 px-2 rounded-lg font-semibold text-xs sm:text-sm whitespace-nowrap transition ${!showPastJobs ? 'bg-purple-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
           >
-            {t('active jobs')} ({filteredActive.length})
+            <span className="sm:hidden">{t('active jobs short')} ({filteredActive.length})</span>
+            <span className="hidden sm:inline">{t('active jobs')} ({filteredActive.length})</span>
           </button>
           <button
             onClick={() => setShowPastJobs(true)}
-            className={`flex-1 py-2 rounded-lg font-semibold text-sm transition ${showPastJobs ? 'bg-purple-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+            className={`flex-1 py-2 px-2 rounded-lg font-semibold text-xs sm:text-sm whitespace-nowrap transition ${showPastJobs ? 'bg-purple-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
           >
-            {t('history tab')} ({filteredPast.length})
+            <span className="sm:hidden">{t('history tab short')} ({filteredPast.length})</span>
+            <span className="hidden sm:inline">{t('history tab')} ({filteredPast.length})</span>
           </button>
           <button
             onClick={() => setShowFilter(f => !f)}
@@ -151,7 +154,7 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
               <div key={job.id} className="bg-white border border-slate-200 p-4 rounded-xl shadow-sm grid grid-cols-1 md:grid-cols-3 gap-4 hover:border-purple-200 transition-colors">
                 <div className="md:col-span-2 p-2">
                   <h2 className="text-xl font-bold text-black">{t(job.service)}</h2>
-                  <p className="text-sm text-black">{t('requested on', { date: new Date(job.createdAt).toLocaleDateString() })}</p>
+                  <p className="text-sm text-black">{t('requested on', { date: new Date(job.createdAt).toLocaleDateString(appLocale()) })}</p>
                   <p className="mt-2 text-black">{job.description}</p>
                   <div className="mt-4">
                     <p className="text-sm font-semibold text-slate-600 mb-2">{t('job_location')}</p>

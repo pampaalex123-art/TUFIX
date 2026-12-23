@@ -60,6 +60,7 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
     setIsLoading(true);
     try {
@@ -94,6 +95,8 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
           setError(loginError);
         }
       }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : t('fill_all_fields'));
     } finally {
       setIsLoading(false);
     }
@@ -146,7 +149,7 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
             <h2 className="text-2xl font-bold bg-gradient-to-br from-yellow-300 via-pink-500 to-purple-700 text-transparent bg-clip-text">{t(`${userType}_${mode}`)}</h2>
           </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4" aria-busy={isLoading}>
         {mode === 'signup' && (
           <div>
             <label htmlFor="name" className="sr-only">{t('full_name')}</label>
@@ -276,12 +279,15 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
         
         {error && <p className="text-sm text-red-500 text-center">{error}</p>}
 
-        <button type="submit" disabled={isLoading || (mode === 'signup' && !acceptedTerms)} className="w-full text-white font-bold py-3 px-4 rounded-lg bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition duration-300 ease-in-out disabled:bg-slate-300 disabled:cursor-not-allowed shadow-md flex justify-center items-center">
+        <button type="submit" disabled={isLoading || (mode === 'signup' && !acceptedTerms)} className={`w-full text-white font-bold py-3 px-4 rounded-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition duration-300 ease-in-out shadow-md flex justify-center items-center gap-2 ${isLoading ? 'bg-purple-600 cursor-wait' : 'bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 disabled:cursor-not-allowed'}`}>
           {isLoading ? (
-            <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
+            <>
+              <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <span>{mode === 'login' ? t('logging in') : t('create_account')}</span>
+            </>
           ) : (
             mode === 'login' ? t('login') : t('create_account')
           )}

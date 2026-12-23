@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Worker, User, DayOfWeek, JobRequest, Coordinates } from '../../types';
-import { formatTime12hr, generateTimeSlots, toLocalDateString } from '../../utils/time';
+import { appLocale, formatTime12hr, generateTimeSlots, toLocalDateString } from '../../utils/time';
+import { formatCurrency } from '../../constants';
 import LocationPicker from '../shared/LocationPicker';
 import { useDialog } from '../common/Dialog';
 
@@ -117,6 +118,11 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
       <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-lg p-5 sm:p-8 space-y-6">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-black">{t('book service with', {name: worker.name})}</h1>
+          <p className="mt-2 text-lg font-semibold text-black">
+            {worker.avgJobCost ? formatCurrency(worker.avgJobCost.amount, worker.avgJobCost.currency) : t('price not available')}
+            <span className="text-sm font-normal"> {t('job avg')}</span>
+            {worker.avgJobCost?.currency ? <span className="text-sm font-normal"> · {worker.avgJobCost.currency}</span> : null}
+          </p>
         </div>
 
         <div className="border-t border-slate-200 pt-6 grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
@@ -126,7 +132,7 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
                  <div className="p-3 sm:p-4 border rounded-lg border-slate-200">
                     <div className="flex items-center justify-between mb-4">
                         <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() - 1)))} className="p-2 rounded-full hover:bg-slate-100">&lt;</button>
-                        <h3 className="font-semibold text-sm sm:text-base text-black">{calendarDate.toLocaleString('default', { month: 'long', year: 'numeric' })}</h3>
+                        <h3 className="font-semibold text-sm sm:text-base text-black">{calendarDate.toLocaleString(appLocale(), { month: 'long', year: 'numeric' })}</h3>
                         <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() + 1)))} className="p-2 rounded-full hover:bg-slate-100">&gt;</button>
                     </div>
                     <div className="grid grid-cols-7 gap-1 text-center text-[10px] sm:text-sm mb-2 font-bold text-black">{[t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')].map(day => <div key={day}>{day}</div>)}</div>

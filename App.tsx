@@ -782,6 +782,7 @@ const AppInner: React.FC = () => {
   const setTermsContent = (newContent: string) => setTermsContentArr([{id: 'termsAndServices', termsContent: newContent}]);
 
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
+  const [homeResetKey, setHomeResetKey] = useState(0);
   const [authSelectedType, setAuthSelectedType] = useState<UserType | null>(null);
 
   const updateCredentialsHistory = (oldUser: any, newUser: any) => {
@@ -2421,6 +2422,7 @@ const AppInner: React.FC = () => {
         />;
       case 'USER_DASHBOARD':
         return <UserDashboard 
+          key={homeResetKey}
           workers={(allWorkers || []).filter(w => w.verificationStatus === 'approved')}
           jobRequests={jobRequests}
           currentUserCountry={currentUser?.country}
@@ -2835,6 +2837,7 @@ const AppInner: React.FC = () => {
             else if (screen === 'job-requests') {
                 if(userType === 'user') {
                     setSelectedCategory(null);
+                    setHomeResetKey(key => key + 1);
                     setView({ screen: 'USER_DASHBOARD' });
                 }
                 else if(userType === 'worker') setView({ screen: 'WORKER_DASHBOARD' });

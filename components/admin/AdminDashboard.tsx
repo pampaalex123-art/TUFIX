@@ -292,7 +292,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                 (!workerFilters.signupDateEnd || new Date(worker.signupDate) <= new Date(workerFilters.signupDateEnd)) &&
                  (!workerFilters.lastLoginDateStart || new Date(worker.lastLoginDate) >= new Date(workerFilters.lastLoginDateStart)) &&
                 (!workerFilters.lastLoginDateEnd || new Date(worker.lastLoginDate) <= new Date(workerFilters.lastLoginDateEnd)) &&
-                worker.rating >= minRating && worker.rating <= maxRating &&
+                (worker.rating || 0) >= minRating && (worker.rating || 0) <= maxRating &&
                 worker.jobsCompleted >= minJobs && worker.jobsCompleted <= maxJobs &&
                 worker.totalEarnings >= minEarnings && worker.totalEarnings <= maxEarnings
             );
@@ -483,6 +483,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                 <StatCard title={t('jobs completed')} value={allJobs.filter(j=>j.status === 'completed').length} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>} />
                 <StatCard title={t('open disputes')} value={openDisputesCount} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>} />
             </div>
+            <p className="text-sm text-slate-600">
+                {t('verified workers')}: {workers.filter(w => w.verificationStatus === 'approved').length}
+                {' · '}
+                {t('unverified workers')}: {workers.filter(w => w.verificationStatus !== 'approved').length}
+            </p>
             
             <div className="bg-white rounded-xl shadow-lg overflow-hidden">
                 <div className="border-b border-slate-200">
@@ -590,7 +595,8 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                 {activeTab === 'providers' && (
                     <div>
                         <div className="p-4 sm:p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:justify-between sm:items-center space-y-4 sm:space-y-0">
-                            <h2 className="text-lg sm:text-xl font-bold text-black">{t('provider management')} ({filteredAndSortedWorkers.length})</h2>
+                            <h2 className="text-lg sm:text-xl font-bold text-black">{t('provider management')} ({filteredAndSortedWorkers.length}{filteredAndSortedWorkers.length !== workers.length ? ` / ${workers.length}` : ''})</h2>
+                            <p className="text-sm text-slate-600 w-full">{t('verified workers')}: {workers.filter(w => w.verificationStatus === 'approved').length} · {t('unverified workers')}: {workers.filter(w => w.verificationStatus !== 'approved').length}</p>
                             <button onClick={handleDownloadWorkers} className="bg-purple-100 text-purple-700 font-semibold py-2 px-4 rounded-lg hover:bg-purple-200 text-sm flex items-center justify-center space-x-2 w-full sm:w-auto">
                                 <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
