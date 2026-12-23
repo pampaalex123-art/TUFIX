@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useToast } from '../common/Toast';
 import { Worker } from '../../types';
+import AdminKycImage from './AdminKycImage';
 
 interface AdminWorkerVerificationScreenProps {
     worker: Worker;
@@ -56,19 +57,11 @@ const AdminWorkerVerificationScreen: React.FC<AdminWorkerVerificationScreenProps
                     <div className="space-y-6">
                         <div>
                             <h3 className="font-semibold text-black mb-2">{t('id_photo')}</h3>
-                            {worker.idPhotoUrl ? (
-                                <img src={worker.idPhotoUrl} alt={t('id document')} className="w-full rounded-lg border shadow-sm" />
-                            ) : (
-                                <p className="text-black opacity-50 italic">{t('no id photo submitted')}</p>
-                            )}
+                            <AdminKycImage uid={worker.id} slot="id" alt={t('id document')} emptyLabel={t('no id photo submitted')} />
                         </div>
                          <div>
                             <h3 className="font-semibold text-black mb-2">{t('selfie_photo')}</h3>
-                            {worker.selfiePhotoUrl ? (
-                                <img src={worker.selfiePhotoUrl} alt={t('selfie')} className="w-full rounded-lg border shadow-sm" />
-                            ) : (
-                                <p className="text-black opacity-50 italic">{t('no selfie submitted')}</p>
-                            )}
+                            <AdminKycImage uid={worker.id} slot="selfie" alt={t('selfie')} emptyLabel={t('no selfie submitted')} />
                         </div>
                     </div>
                 </div>

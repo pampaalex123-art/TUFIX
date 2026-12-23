@@ -4,11 +4,12 @@ import Spinner from '../common/Spinner';
 import { motion } from 'motion/react';
 import PhoneVerificationScreen from '../new/PhoneVerificationScreen';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
+import { uploadKycImage } from '../../utils/kycUpload';
 
 interface WorkerVerificationScreenProps {
     workerId: string;
     phoneNumber: string;
-    onSubmit: (workerId: string, idPhotoUrl: string, selfiePhotoUrl: string) => void;
+    onSubmit: (workerId: string, paths: { id: string; selfie: string }) => void | Promise<void>;
     onBack: () => void;
     t: (key: string, replacements?: Record<string, string | number>) => string;
 }
@@ -141,15 +142,20 @@ const WorkerVerificationScreen: React.FC<WorkerVerificationScreenProps> = ({ wor
     };
     
     const handleSubmit = async () => {
-        if (idPhoto && selfie) {
-            setIsSubmitting(true);
-            try {
-                await onSubmit(workerId, idPhoto, selfie);
-            } finally {
-                setIsSubmitting(false);
-            }
-        } else {
+        if (!(idPhoto && selfie)) {
             showToast(t('please complete all verification steps'), 'warning');
+            return;
+        }
+        setIsSubmitting(true);
+        try {
+            const idPath = await uploadKycImage(workerId, 'id', idPhoto);
+            const selfiePath = await uploadKycImage(workerId, 'selfie', selfie);
+            await onSubmit(workerId, { id: idPath, selfie: selfiePath });
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : t('please complete all verification steps');
+            showToast(message, 'error');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
@@ -177,7 +183,7 @@ const WorkerVerificationScreen: React.FC<WorkerVerificationScreenProps> = ({ wor
                         <span className="w-8 h-8 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center mr-3 text-sm">1</span>
                         {t('upload id photo')}
                     </h2>
-                    <input type="file" accept="image/*" onChange={handleIdUpload} ref={idInputRef} className="hidden" />
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleIdUpload} ref={idInputRef} className="hidden" />
                     <button 
                         onClick={() => idInputRef.current?.click()} 
                         className="w-full h-56 border-2 border-dashed border-slate-200 rounded-xl flex flex-col items-center justify-center text-slate-400 hover:bg-slate-50 hover:border-purple-300 transition-all overflow-hidden bg-slate-50/50"

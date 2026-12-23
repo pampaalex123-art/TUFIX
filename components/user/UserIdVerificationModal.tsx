@@ -1,23 +1,25 @@
 import React, { useState } from 'react';
+import { uploadKycImage } from '../../utils/kycUpload';
 
 interface UserIdVerificationModalProps {
-  onSubmit: (data: { idFront: string; idBack: string; selfie: string }) => void;
+  userId: string;
+  onSubmit: (paths: { id: string; idBack?: string; selfie: string }) => void | Promise<void>;
   onClose: () => void;
-  t: (key: string) => string;
 }
 
 type Step = 'intro' | 'id_front' | 'id_back' | 'selfie' | 'uploading' | 'done';
 
-const UserIdVerificationModal: React.FC<UserIdVerificationModalProps> = ({ onSubmit, onClose }) => {
+const UserIdVerificationModal: React.FC<UserIdVerificationModalProps> = ({ userId, onSubmit, onClose }) => {
   const [step, setStep] = useState<Step>('intro');
   const [idFront, setIdFront] = useState<string>('');
   const [idBack, setIdBack] = useState<string>('');
   const [selfie, setSelfie] = useState<string>('');
+  const [uploadError, setUploadError] = useState('');
 
   const capturePhoto = (setter: (v: string) => void, next: Step) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = 'image/jpeg,image/png,image/webp';
     input.capture = 'environment';
     input.onchange = (e: any) => {
       const file = e.target.files?.[0];
@@ -33,12 +35,18 @@ const UserIdVerificationModal: React.FC<UserIdVerificationModalProps> = ({ onSub
   };
 
   const handleUpload = async () => {
+    setUploadError('');
     setStep('uploading');
-    await new Promise(res => setTimeout(res, 1800));
-    setStep('done');
-    setTimeout(() => {
-      onSubmit({ idFront, idBack, selfie });
-    }, 2500);
+    try {
+      const idPath = await uploadKycImage(userId, 'id', idFront);
+      const idBackPath = await uploadKycImage(userId, 'id-back', idBack);
+      const selfiePath = await uploadKycImage(userId, 'selfie', selfie);
+      await onSubmit({ id: idPath, idBack: idBackPath, selfie: selfiePath });
+      setStep('done');
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : 'No se pudieron subir los documentos.');
+      setStep('selfie');
+    }
   };
 
   return (
@@ -120,6 +128,7 @@ const UserIdVerificationModal: React.FC<UserIdVerificationModalProps> = ({ onSub
                 <img src={selfie} alt="Selfie" className="w-full rounded-lg mb-3 border-2 border-green-400" />
                 <button onClick={handleUpload} className="w-full bg-purple-600 text-white font-bold py-3 px-6 rounded-xl hover:bg-purple-700 transition">Subir y finalizar</button>
                 <button onClick={() => setSelfie('')} className="w-full mt-2 text-slate-400 text-sm hover:text-slate-600">Volver a sacar la selfie</button>
+                {uploadError && <p className="text-sm text-red-600 mt-2">{uploadError}</p>}
               </div>
             ) : (
               <button onClick={() => capturePhoto(setSelfie, 'selfie')} className="w-full border-2 border-dashed border-pink-300 bg-pink-50 text-pink-700 font-bold py-8 rounded-xl hover:border-pink-500 flex flex-col items-center gap-2">

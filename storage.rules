@@ -13,5 +13,32 @@ service firebase.storage {
       allow read: if true;
       allow write: if request.auth != null && request.auth.uid == userId && request.resource.size < 2 * 1024 * 1024;
     }
+
+    // Portfolio and certificate files. Public read, owner write. Not used for KYC.
+    match /portfolio/{userId}/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size <= 8 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/jpeg')
+          || request.resource.contentType.matches('image/png')
+          || request.resource.contentType.matches('image/webp')
+          || request.resource.contentType.matches('application/pdf')
+        );
+    }
+
+    // Identity documents and selfies. Owner write, admin read (or a signed URL).
+    match /kyc/{uid}/{fileName} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.size <= 5 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/jpeg')
+          || request.resource.contentType.matches('image/png')
+          || request.resource.contentType.matches('image/webp')
+        );
+    }
   }
 }
