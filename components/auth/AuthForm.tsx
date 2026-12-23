@@ -243,7 +243,7 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
                 </div>
             </div>
             <div>
-              <label htmlFor="country" className="block text-sm font-medium text-slate-600 mb-1">País</label>
+              <label htmlFor="country" className="block text-sm font-medium text-slate-600 mb-1">{t('country')}</label>
               <select
                 name="country"
                 id="country"

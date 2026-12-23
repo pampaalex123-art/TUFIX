@@ -51,8 +51,8 @@ const PasswordRecoveryScreen: React.FC<PasswordRecoveryScreenProps> = ({ onBackT
 
   return (
     <div className="flex items-center justify-center" style={{ minHeight: 'calc(100vh - 128px)' }}>
-      <div className="max-w-md w-full bg-white p-8 rounded-xl shadow-lg relative">
-        <button onClick={onBackToLogin} className="absolute top-4 left-4 text-black hover:text-purple-600">
+      <div className="max-w-md w-full bg-white p-8 rounded-xl shadow-lg">
+        <button onClick={onBackToLogin} className="mb-4 text-black hover:text-purple-600 font-semibold">
             &larr; {t('back')}
         </button>
         <div className="text-center mb-8">

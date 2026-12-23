@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { UserType } from '../../types';
 import AuthForm from './AuthForm';
 
 interface AuthScreenProps {
+  selectedType: UserType | null;
+  onSelectType: (type: UserType | null) => void;
   onLogin: (type: UserType, formData: any) => Promise<string | null> | string | null;
   onSignUp: (type: UserType, formData: any) => Promise<string | null> | string | null;
   onForgotPassword: () => void;
@@ -10,17 +12,7 @@ interface AuthScreenProps {
   termsContent: string;
 }
 
-const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, onSignUp, onForgotPassword, t, termsContent }) => {
-  const [selectedType, setSelectedType] = useState<UserType | null>(null);
-
-  const handleSelectType = (type: UserType) => {
-    setSelectedType(type);
-  };
-
-  const handleBack = () => {
-    setSelectedType(null);
-  };
-  
+const AuthScreen: React.FC<AuthScreenProps> = ({ selectedType, onSelectType, onLogin, onSignUp, onForgotPassword, t, termsContent }) => {
   if (selectedType) {
     return (
         <div className="flex flex-col items-center justify-center w-full">
@@ -29,7 +21,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, onSignUp, onForgotPass
                 onLogin={(formData) => onLogin(selectedType, formData)}
                 onSignUp={(formData) => onSignUp(selectedType, formData)}
                 onForgotPassword={onForgotPassword}
-                onBack={handleBack}
+                onBack={() => onSelectType(null)}
                 t={t}
                 termsContent={termsContent}
             />
@@ -46,7 +38,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, onSignUp, onForgotPass
         <p className="text-black mb-10">{t('auth subtitle')}</p>
         <div className="flex flex-col items-center space-y-6">
           <button
-            onClick={() => handleSelectType('user')}
+            onClick={() => onSelectType('user')}
             className="w-full bg-slate-50 border border-slate-200 text-black font-bold py-4 px-2 sm:px-4 rounded-xl hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 focus:outline-none focus:ring-2 focus:ring-purple-500 transition duration-300 ease-in-out flex items-center justify-center space-x-2 sm:space-x-3 shadow-sm text-sm sm:text-base"
           >
             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 sm:h-6 sm:w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -55,7 +47,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, onSignUp, onForgotPass
             <span className="whitespace-nowrap">{t('need service')}</span>
           </button>
           <button
-            onClick={() => handleSelectType('worker')}
+            onClick={() => onSelectType('worker')}
             className="w-full bg-slate-50 border border-slate-200 text-black font-bold py-4 px-2 sm:px-4 rounded-xl hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 focus:outline-none focus:ring-2 focus:ring-purple-500 transition duration-300 ease-in-out flex items-center justify-center space-x-2 sm:space-x-3 shadow-sm text-sm sm:text-base"
           >
             <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 sm:h-6 sm:w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>

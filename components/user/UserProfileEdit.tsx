@@ -61,12 +61,12 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const id = showLoading('Guardando perfil…');
+    const id = showLoading(t('saving profile'));
     try {
       onSave(formData);
-      resolveToast(id, true, 'Perfil actualizado');
+      resolveToast(id, true, t('profile updated'));
     } catch {
-      resolveToast(id, false, 'Error al guardar');
+      resolveToast(id, false, t('profile save error'));
     }
   };
 
@@ -109,7 +109,7 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
 
             {/* Country selector */}
             <div>
-              <label htmlFor="country" className="block text-sm font-medium text-slate-600">País</label>
+              <label htmlFor="country" className="block text-sm font-medium text-slate-600">{t('country')}</label>
               <select
                 name="country"
                 id="country"
@@ -127,14 +127,14 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
 
             {/* City input */}
             <div>
-              <label htmlFor="city" className="block text-sm font-medium text-slate-600">Ciudad</label>
+              <label htmlFor="city" className="block text-sm font-medium text-slate-600">{t('city')}</label>
               <input
                 type="text"
                 name="city"
                 id="city"
                 value={city}
                 onChange={e => setCity(e.target.value)}
-                placeholder="Ej: Santa Cruz, Buenos Aires"
+                placeholder={t('city placeholder')}
                 className={inputStyles}
               />
             </div>

@@ -81,13 +81,13 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
             onClick={() => setShowPastJobs(false)}
             className={`flex-1 py-2 rounded-lg font-semibold text-sm transition ${!showPastJobs ? 'bg-purple-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
           >
-            Trabajos Activos ({filteredActive.length})
+            {t('active jobs')} ({filteredActive.length})
           </button>
           <button
             onClick={() => setShowPastJobs(true)}
             className={`flex-1 py-2 rounded-lg font-semibold text-sm transition ${showPastJobs ? 'bg-purple-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
           >
-            Historial ({filteredPast.length})
+            {t('history tab')} ({filteredPast.length})
           </button>
           <button
             onClick={() => setShowFilter(f => !f)}
@@ -98,7 +98,7 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
             <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z" />
             </svg>
-            {hasFilters ? 'Filtros activos' : 'Filtrar'}
+            {hasFilters ? t('filters active') : t('filter jobs')}
           </button>
         </div>
 
@@ -107,16 +107,16 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
           <div className="mb-4 p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Nombre del trabajador</label>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">{t('worker name filter')}</label>
                 <input
                   type="text" value={filterName}
                   onChange={e => setFilterName(e.target.value)}
-                  placeholder="Buscar por nombre..."
+                  placeholder={t('search by name')}
                   className="w-full p-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-400 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Fecha del trabajo</label>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">{t('job date filter')}</label>
                 <input
                   type="date" value={filterDate}
                   onChange={e => setFilterDate(e.target.value)}
@@ -124,11 +124,11 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Ubicación</label>
+                <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">{t('location filter')}</label>
                 <input
                   type="text" value={filterLocation}
                   onChange={e => setFilterLocation(e.target.value)}
-                  placeholder="Buscar por ubicación..."
+                  placeholder={t('search by location')}
                   className="w-full p-2 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-400 focus:outline-none"
                 />
               </div>
@@ -138,7 +138,7 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
                 onClick={() => { setFilterName(''); setFilterDate(''); setFilterLocation(''); }}
                 className="text-xs font-semibold text-red-500 hover:text-red-700"
               >
-                ✕ Limpiar filtros
+                ✕ {t('clear filters')}
               </button>
             )}
           </div>
@@ -167,7 +167,7 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
                         onClick={() => setPastJobsCount(c => c + 5)}
                         className="text-sm font-semibold text-purple-600 hover:underline"
                       >
-                        Cargar más trabajos pasados
+                        {t('load more jobs', { count: filteredPast.length - pastJobsCount })}
                       </button>
                     </div>
                   )}
@@ -213,7 +213,7 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
                 </div>
               </div>
             );
-          }) : <p className="text-center text-black py-12">{t('no jobs found')}</p>}
+          }) : <p className="text-center text-black py-12">{showPastJobs ? t('no past jobs') : t('no active jobs')}</p>}
         </div>
       </div>
       {isPaymentModalOpen && selectedInvoice && (() => {

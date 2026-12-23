@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Availability, DayOfWeek } from '../../types';
-import { formatTime12hr } from '../../utils/time';
+import { formatTime12hr, toLocalDateString } from '../../utils/time';
 
 interface AvailabilityCalendarProps {
   availability: Availability;
@@ -77,7 +77,7 @@ const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({ availabilit
   const DAY_ABBREVIATIONS = useMemo(() => [t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')], [t]);
 
   const getDayAvailabilityStatus = (date: Date): { available: boolean; isOverride: boolean; times: { start: string; end: string } | null } => {
-    const dateString = date.toISOString().split('T')[0]; // YYYY-MM-DD
+    const dateString = toLocalDateString(date);
     const override = availabilityOverrides?.[dateString];
     
     if (override !== undefined) {
@@ -140,10 +140,15 @@ const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({ availabilit
             const { available, isOverride } = getDayAvailabilityStatus(date);
             const isSelected = isSameDay(date, selectedDate);
             const isToday = isSameDay(date, new Date());
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const dayStart = new Date(date);
+            dayStart.setHours(0, 0, 0, 0);
+            const isPast = dayStart < today;
             
             let dayClasses = "w-10 h-10 mx-auto flex items-center justify-center rounded-lg text-sm transition-colors ";
-            if (!isCurrentMonth) {
-              dayClasses += "text-gray-300";
+            if (!isCurrentMonth || isPast) {
+              dayClasses += "text-gray-300 cursor-not-allowed";
             } else {
               if (isSelected) {
                   dayClasses += 'bg-purple-600 text-white font-bold ring-2 ring-offset-2 ring-purple-600';
@@ -158,7 +163,7 @@ const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({ availabilit
             if (isToday && isCurrentMonth && !isSelected) dayClasses += ` bg-blue-100 ring-2 ring-blue-400`;
 
             return (
-              <button key={index} disabled={!isCurrentMonth} onClick={() => setSelectedDate(date)} className={dayClasses}>{date.getDate()}</button>
+              <button key={index} disabled={!isCurrentMonth || isPast} onClick={() => setSelectedDate(date)} className={dayClasses}>{date.getDate()}</button>
             );
           })}
         </div>

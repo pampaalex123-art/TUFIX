@@ -782,6 +782,7 @@ const AppInner: React.FC = () => {
   const setTermsContent = (newContent: string) => setTermsContentArr([{id: 'termsAndServices', termsContent: newContent}]);
 
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
+  const [authSelectedType, setAuthSelectedType] = useState<UserType | null>(null);
 
   const updateCredentialsHistory = (oldUser: any, newUser: any) => {
     const history = newUser.credentialsHistory || oldUser.credentialsHistory || [];
@@ -1269,6 +1270,8 @@ const AppInner: React.FC = () => {
     signOut(auth).catch(console.error);
     setCurrentUser(null);
     setUserType(null);
+    setAuthSelectedType(null);
+    setSelectedCategory(null);
     setView({ screen: 'AUTH' });
   };
 
@@ -2329,7 +2332,7 @@ const AppInner: React.FC = () => {
   const renderContent = () => {
     switch (view.screen) {
       case 'AUTH':
-        return <AuthScreen onLogin={handleLogin} onSignUp={handleSignUp} onForgotPassword={handleForgotPassword} t={t} termsContent={termsContent} />;
+        return <AuthScreen selectedType={authSelectedType} onSelectType={setAuthSelectedType} onLogin={handleLogin} onSignUp={handleSignUp} onForgotPassword={handleForgotPassword} t={t} termsContent={termsContent} />;
       case 'ROLE_SELECTOR':
         return (
           <div className="min-h-screen bg-gradient-to-br from-purple-50 via-white to-blue-50 flex items-center justify-center p-4">
@@ -2801,13 +2804,17 @@ const AppInner: React.FC = () => {
                 if(userType === 'user') setView({ screen: 'USER_DASHBOARD' });
                 else if(userType === 'worker') setView({ screen: 'WORKER_DASHBOARD' });
                 else if(userType === 'admin') setView({ screen: 'ADMIN_DASHBOARD' });
+                else {
+                    setAuthSelectedType(null);
+                    setView({ screen: 'AUTH' });
+                }
             }
         }}
         language={language}
         setLanguage={setLanguage}
         t={t}
       />
-      <main className={view.screen === 'AUTH' ? "flex flex-col justify-center min-h-[calc(100dvh-64px)] p-4 sm:p-6 lg:p-8" : "p-4 sm:p-6 lg:p-8 pt-24 pb-24 sm:pb-8"}>
+      <main className={view.screen === 'AUTH' || view.screen === 'PASSWORD_RECOVERY' ? "flex flex-col justify-center min-h-[calc(100dvh-64px)] p-4 sm:p-6 lg:p-8" : `p-4 sm:p-6 lg:p-8 pt-24 ${userType && userType !== 'admin' ? 'pb-28' : 'pb-8'}`}>
         {renderContent()}
       </main>
       <BottomNavigation 
@@ -2817,6 +2824,7 @@ const AppInner: React.FC = () => {
         unreadMessagesCount={unreadMessagesCount}
         t={t}
         onNavigate={(screen) => {
+            if (screen !== 'job-requests') setSelectedCategory(null);
             if (screen === 'messages') setView({ screen: 'CONVERSATIONS' });
             else if (screen === 'profile') {
                 if (userType === 'worker') setView({ screen: 'WORKER_PROFILE_EDIT' });
@@ -2825,7 +2833,10 @@ const AppInner: React.FC = () => {
             else if (screen === 'earnings') setView({ screen: 'EARNINGS' });
             else if (screen === 'my-jobs') setView({ screen: 'MY_JOBS' });
             else if (screen === 'job-requests') {
-                if(userType === 'user') setView({ screen: 'USER_DASHBOARD' });
+                if(userType === 'user') {
+                    setSelectedCategory(null);
+                    setView({ screen: 'USER_DASHBOARD' });
+                }
                 else if(userType === 'worker') setView({ screen: 'WORKER_DASHBOARD' });
             }
             else if (screen === 'notifications') setView({ screen: 'NOTIFICATIONS' });
