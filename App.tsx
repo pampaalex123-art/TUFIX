@@ -1591,7 +1591,7 @@ const AppInner: React.FC = () => {
       (job.invoiceId && inv.id === job.invoiceId) || inv.jobId === jobId
     );
 
-    if (!invoice || (invoice.status !== 'held' && invoice.status !== 'pending')) {
+    if (!invoice || invoice.status !== 'held') {
         showAlert(t('error invoice is not in a payable state'));
         return;
     }
@@ -1600,29 +1600,19 @@ const AppInner: React.FC = () => {
     const loadingId = showLoading('Confirmando trabajo...');
 
     try {
-      const jobRef = doc(db, 'jobRequests', jobId);
-      const invRef = doc(db, 'invoices', invoice.id);
-
-      await updateDoc(jobRef, {
-        status: 'completed',
-        client_confirmed: true,
-        clientConfirmedAt: now,
-        finalPrice: invoice.total,
+      const response = await fetch(apiUrl('/api/payments/escrow'), {
+        method: 'POST',
+        headers: await authorizedJsonHeaders(),
+        body: JSON.stringify({ action: 'confirm_completion', invoiceId: invoice.id, jobId }),
       });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not confirm the job');
 
-      await updateDoc(invRef, {
-        status: 'released',
-        paidAt: now,
-      });
-
-      // Optimistic UI update so job moves to history immediately
+      // Funds stay held until an admin payout. The browser never writes released.
       setJobRequests(prev => prev.map(j =>
         j.id === jobId
           ? { ...j, status: 'completed', client_confirmed: true, clientConfirmedAt: now, finalPrice: invoice.total }
           : j
-      ));
-      setInvoices(prev => prev.map(inv =>
-        inv.id === invoice.id ? { ...inv, status: 'released', paidAt: now } : inv
       ));
 
       resolveToast(loadingId, true, t('job confirmed and payment release triggered'));
@@ -1863,44 +1853,17 @@ const AppInner: React.FC = () => {
     const invoice = invoices.find(inv => inv.id === invoiceId);
     if (!invoice) return;
 
-    const now = new Date().toISOString();
-    const transactionId = `txn_${Date.now()}`;
-
-    try {
-      // Write paid status directly to Firestore
-      await updateDoc(doc(db, 'invoices', invoiceId), {
-        status: 'held',
-        paidAt: now,
-        transactionId,
-      });
-
-      // Keep job status as 'accepted' so the worker can click 'Start Job' to mark it as started
-      // await updateDoc(doc(db, 'jobRequests', invoice.jobId), { status: 'in_progress' });
-
-      // Create the transaction directly in Firestore
-      const newTransaction: Transaction = {
-        id: transactionId,
-        invoiceId: invoice.id,
-        jobId: invoice.jobId,
-        clientId: invoice.userId,
-        workerId: invoice.workerId,
-        subtotal: invoice.subtotal,
-        platformFee: invoice.platformFee,
-        total: invoice.total,
-        currency: invoice.currency,
-        status: 'held',
-        paidAt: now,
-      };
-      await setDoc(doc(db, 'transactions', transactionId), newTransaction);
-
-      // Write notification directly via sendNotification API
-      void sendNotification({ template: 'payment_secured', recipientId: invoice.workerId, jobId: invoice.jobId, entityId: invoice.id });
-
+    // Stripe and Mercado Pago mark held from a verified webhook.
+    // Bolivia QR stays pending until an admin confirms the transfer.
+    if (invoice.status === 'held' || invoice.status === 'released') {
       showToast(t('payment successful funds held securely'), 'success');
-    } catch (err: any) {
-      console.error('Failed to process payment:', err);
-      showToast(`Error processing payment: ${err?.message || err}`, 'error');
+      return;
     }
+    if (invoice.boliviaPaymentStatus === 'pending_verification') {
+      showToast('Pago pendiente de verificación. El equipo TUFIX confirmará la transferencia antes de retener los fondos.', 'success');
+      return;
+    }
+    showToast('El pago se confirma en el servidor. Si pagaste por QR o transferencia, espera la verificación de TUFIX.', 'success');
   };
 
   const handleUpdateJobLocation = async (jobId: string, location: string, coordinates: Coordinates) => {
@@ -1932,6 +1895,12 @@ const AppInner: React.FC = () => {
 
     setDisputes(prev => [...prev, newDispute]);
     setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId: newDispute.id } : j));
+    void setDoc(doc(db, 'disputes', newDispute.id), newDispute).catch((error) => {
+      console.error('Failed to persist dispute:', error);
+    });
+    void updateDoc(doc(db, 'jobRequests', jobId), { disputeId: newDispute.id }).catch((error) => {
+      console.error('Failed to attach dispute to job:', error);
+    });
     
     // Notify admin via sendNotification API
     void sendNotification({ template: 'dispute_opened', recipientId: currentAdminId, jobId, entityId: newDispute.id });
@@ -1956,6 +1925,13 @@ const AppInner: React.FC = () => {
     setDisputes(prev => prev.map(d => 
         d.id === disputeId ? { ...d, messages: [...d.messages, newMessage], status: 'under_review' } : d
     ));
+    void updateDoc(doc(db, 'disputes', disputeId), {
+      messages: arrayUnion(newMessage),
+      status: 'under_review',
+    }).catch((error) => {
+      console.error('Failed to persist dispute message:', error);
+      showToast('No se pudo guardar el mensaje de mediación.', 'error');
+    });
 
     const job = jobRequests.find(j => j.id === dispute.jobId);
     if (job) {
@@ -1966,7 +1942,7 @@ const AppInner: React.FC = () => {
     }
   };
   
-  const handleAdminResolveDispute = (
+  const handleAdminResolveDispute = async (
     disputeId: string, 
     resolution: string, 
     fundAction: 'release_full' | 'refund_full' | 'refund_partial', 
@@ -1981,21 +1957,13 @@ const AppInner: React.FC = () => {
       }
       
       const now = new Date().toISOString();
+      const resolvedBy = auth.currentUser?.uid || currentAdminId;
+      const fundResolution = { action: fundAction, refundAmount: partialAmount };
 
-      // Update Dispute
-      setDisputes(prev => prev.map(d => d.id === disputeId ? { 
-          ...d, 
-          status: 'resolved', 
-          resolution, 
-          resolvedAt: now,
-          fundResolution: { action: fundAction, refundAmount: partialAmount }
-      } : d));
-      
       let newInvoiceStatus: Invoice['status'] = invoice.status;
       let newTransactionStatus: Transaction['status'] = 'held';
       let refundAmount: number | undefined = undefined;
 
-      // Update Invoice and Transaction based on action
       switch(fundAction) {
           case 'release_full':
               newInvoiceStatus = 'released';
@@ -2012,11 +1980,44 @@ const AppInner: React.FC = () => {
               refundAmount = partialAmount;
               break;
       }
-      
+
+      try {
+        await updateDoc(doc(db, 'disputes', disputeId), {
+          status: 'resolved',
+          resolution,
+          resolvedAt: now,
+          resolvedBy,
+          fundResolution,
+        });
+        await updateDoc(doc(db, 'invoices', invoice.id), {
+          status: newInvoiceStatus,
+          releasedAt: now,
+        });
+        const relatedTx = transactions.find(t => t.invoiceId === invoice.id);
+        if (relatedTx) {
+          await updateDoc(doc(db, 'transactions', relatedTx.id), {
+            status: newTransactionStatus,
+            releasedAt: now,
+            ...(refundAmount != null ? { refundAmount } : {}),
+          });
+        }
+      } catch (error: any) {
+        console.error('Failed to persist dispute resolution:', error);
+        showToast(`No se pudo guardar la resolución: ${error?.message || error}`, 'error');
+        return;
+      }
+
+      setDisputes(prev => prev.map(d => d.id === disputeId ? { 
+          ...d, 
+          status: 'resolved', 
+          resolution, 
+          resolvedAt: now,
+          resolvedBy,
+          fundResolution,
+      } : d));
       setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: newInvoiceStatus, releasedAt: now } : i));
       setTransactions(prev => prev.map(t => t.invoiceId === invoice.id ? { ...t, status: newTransactionStatus, releasedAt: now, refundAmount } : t));
 
-      // Notify both parties
       [job.user.id, job.workerId].forEach(userId => {
         void sendNotification({ template: 'dispute_resolved', recipientId: userId, jobId: job.id, entityId: disputeId });
       });

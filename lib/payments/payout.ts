@@ -1,0 +1,233 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { MercadoPagoConfig, Payment } from 'mercadopago';
+import { splitPayout } from '../../utils/platformFee.js';
+import { getAdminAuth, getAdminDb } from '../firebaseAdmin.js';
+import { applyCors, bearerToken } from '../http.js';
+import { hasAdminClaim } from '../security/adminClaim.js';
+import { chargeFromInvoice } from './amounts.js';
+import { resolvePaymentCurrency } from './currency.js';
+import { canApprovePayout } from './escrowState.js';
+
+export interface PayoutDeps {
+  verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;
+  claimApproval: (jobId: string) => Promise<
+    | { kind: 'missing_job' }
+    | { kind: 'missing_invoice' }
+    | { kind: 'already'; workerAmount: number; tufixFee: number; currency: string }
+    | { kind: 'rejected'; error: string }
+    | {
+        kind: 'claimed';
+        invoiceId: string;
+        workerId: string;
+        total: number;
+        currency: string;
+        workerAmount: number;
+        tufixFee: number;
+      }
+  >;
+  rejectPayout: (jobId: string) => Promise<void>;
+  transferToWorker: (input: {
+    workerId: string;
+    workerAmount: number;
+    currency: string;
+    jobId: string;
+  }) => Promise<{ automatic: boolean; transferId?: string; error?: string }>;
+  finalizeApproval: (input: {
+    jobId: string;
+    invoiceId: string;
+    workerId: string;
+    workerAmount: number;
+    tufixFee: number;
+    currency: string;
+    payoutResult: { automatic?: boolean; manual?: boolean; transferId?: string; error?: string };
+  }) => Promise<void>;
+}
+
+export function productionPayoutDeps(): PayoutDeps {
+  const db = () => getAdminDb();
+  return {
+    verifyIdToken: async (token) => {
+      const decoded = await getAdminAuth().verifyIdToken(token);
+      return { uid: decoded.uid, admin: decoded.admin };
+    },
+    claimApproval: async (jobId) => {
+      return db().runTransaction(async (tx) => {
+        const jobRef = db().collection('jobRequests').doc(jobId);
+        const jobSnap = await tx.get(jobRef);
+        if (!jobSnap.exists) return { kind: 'missing_job' as const };
+        const job = jobSnap.data() as Record<string, unknown>;
+        const invoiceId = typeof job.invoiceId === 'string' ? job.invoiceId : '';
+        if (!invoiceId) return { kind: 'missing_invoice' as const };
+        const invoiceRef = db().collection('invoices').doc(invoiceId);
+        const invoiceSnap = await tx.get(invoiceRef);
+        if (!invoiceSnap.exists) return { kind: 'missing_invoice' as const };
+        const charge = chargeFromInvoice(invoiceId, invoiceSnap.data() as Record<string, unknown>);
+        if (!charge) return { kind: 'missing_invoice' as const };
+
+        const gate = canApprovePayout({
+          invoiceStatus: charge.status,
+          adminPayoutStatus: typeof job.adminPayoutStatus === 'string' ? job.adminPayoutStatus : '',
+        });
+        const { workerAmount, tufixFee } = splitPayout(charge.total);
+        if (gate.ok === false) return { kind: 'rejected' as const, error: gate.error };
+        if (gate.alreadyApproved) {
+          return {
+            kind: 'already' as const,
+            workerAmount: typeof job.workerAmount === 'number' ? job.workerAmount : workerAmount,
+            tufixFee: typeof job.tufixFee === 'number' ? job.tufixFee : tufixFee,
+            currency: charge.currency,
+          };
+        }
+
+        tx.update(jobRef, {
+          adminPayoutStatus: 'processing',
+          adminPayoutClaimedAt: new Date().toISOString(),
+        });
+        return {
+          kind: 'claimed' as const,
+          invoiceId,
+          workerId: typeof job.workerId === 'string' ? job.workerId : charge.workerId,
+          total: charge.total,
+          currency: charge.currency,
+          workerAmount,
+          tufixFee,
+        };
+      });
+    },
+    rejectPayout: async (jobId) => {
+      await db().collection('jobRequests').doc(jobId).update({
+        adminPayoutStatus: 'rejected',
+        adminReviewedAt: new Date().toISOString(),
+      });
+    },
+    transferToWorker: async ({ workerId, workerAmount, currency, jobId }) => {
+      const configDoc = await db().collection('config').doc('mercadopago').get();
+      const holdingToken = configDoc.data()?.holdingAccount?.accessToken || process.env.MP_ACCESS_TOKEN;
+      if (!holdingToken) return { automatic: false, error: 'No holding account configured' };
+      const workerDoc = await db().collection('workers').doc(workerId).get();
+      const workerMP = workerDoc.data()?.payoutDetails?.mercadoPago;
+      if (!workerMP?.accessToken) return { automatic: false };
+      try {
+        const client = new MercadoPagoConfig({ accessToken: holdingToken });
+        const payment = new Payment(client);
+        const transfer = await (payment as unknown as { create: (input: unknown) => Promise<{ id?: string }> }).create({
+          body: {
+            transaction_amount: workerAmount,
+            currency_id: resolvePaymentCurrency(currency),
+            description: `Pago TUFIX - Trabajo #${jobId.slice(-6)}`,
+            payment_method_id: 'account_money',
+            payer: { id: workerMP.userId },
+          },
+        });
+        return { automatic: true, transferId: transfer.id };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'transfer failed';
+        console.error('Auto transfer failed, marking as manual:', message);
+        return { automatic: false, error: message };
+      }
+    },
+    finalizeApproval: async ({ jobId, invoiceId, workerId, workerAmount, tufixFee, currency, payoutResult }) => {
+      const now = new Date().toISOString();
+      const batch = db().batch();
+      batch.update(db().collection('jobRequests').doc(jobId), {
+        adminPayoutStatus: 'approved',
+        adminReviewedAt: now,
+        adminPayoutResult: payoutResult,
+        workerAmount,
+        tufixFee,
+      });
+      batch.update(db().collection('invoices').doc(invoiceId), {
+        status: 'released',
+        releasedAt: now,
+      });
+      batch.set(db().collection('notifications').doc(`payout-${jobId}`), {
+        userId: workerId,
+        type: 'status_update',
+        message: `¡Tu pago de ${workerAmount} ${currency} por el trabajo #${jobId.slice(-6)} ha sido aprobado!`,
+        isRead: false,
+        timestamp: now,
+        relatedEntityId: jobId,
+      });
+      await batch.commit();
+    },
+  };
+}
+
+export async function handleApprovePayout(
+  req: VercelRequest,
+  res: VercelResponse,
+  deps: PayoutDeps = productionPayoutDeps(),
+) {
+  applyCors(req, res, ['POST', 'OPTIONS']);
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+  const idToken = bearerToken(req);
+  if (!idToken) return res.status(401).json({ error: 'Unauthorized' });
+
+  try {
+    const decoded = await deps.verifyIdToken(idToken);
+    if (!hasAdminClaim(decoded)) return res.status(403).json({ error: 'Forbidden: Admins only' });
+
+    const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId : '';
+    const action = typeof req.body?.action === 'string' ? req.body.action : '';
+    if (!jobId || !action) return res.status(400).json({ error: 'jobId and action are required' });
+
+    if (action === 'reject') {
+      await deps.rejectPayout(jobId);
+      return res.status(200).json({ success: true, message: 'Payout rejected' });
+    }
+    if (action !== 'approve') return res.status(400).json({ error: 'Invalid action' });
+
+    const claim = await deps.claimApproval(jobId);
+    if (claim.kind === 'missing_job') return res.status(404).json({ error: 'Job not found' });
+    if (claim.kind === 'missing_invoice') return res.status(404).json({ error: 'Invoice not found' });
+    if (claim.kind === 'rejected') return res.status(409).json({ error: claim.error });
+    if (claim.kind === 'already') {
+      return res.status(200).json({
+        success: true,
+        idempotent: true,
+        workerAmount: claim.workerAmount,
+        tufixFee: claim.tufixFee,
+        message: 'Payout was already approved',
+      });
+    }
+
+    const transfer = await deps.transferToWorker({
+      workerId: claim.workerId,
+      workerAmount: claim.workerAmount,
+      currency: claim.currency,
+      jobId,
+    });
+    const payoutResult = transfer.automatic
+      ? { automatic: true, transferId: transfer.transferId }
+      : { manual: true, error: transfer.error };
+
+    await deps.finalizeApproval({
+      jobId,
+      invoiceId: claim.invoiceId,
+      workerId: claim.workerId,
+      workerAmount: claim.workerAmount,
+      tufixFee: claim.tufixFee,
+      currency: claim.currency,
+      payoutResult,
+    });
+
+    return res.status(200).json({
+      success: true,
+      workerAmount: claim.workerAmount,
+      tufixFee: claim.tufixFee,
+      payoutResult,
+      message: payoutResult.manual
+        ? `Payout marked as approved. Send ${claim.workerAmount} manually to worker.`
+        : `Automatic transfer of ${claim.workerAmount} sent to worker.`,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to process payout';
+    console.error('Payout Approval Error:', message);
+    return res.status(500).json({ error: message });
+  }
+}

@@ -3,9 +3,10 @@ import { Invoice, Worker } from '../../types';
 import { formatCurrency } from '../../constants';
 import PlatformFeeLine from './PlatformFeeLine';
 import { Check, X, ChevronRight, Copy, Download, RefreshCw, ExternalLink } from 'lucide-react';
-import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { documentIdOrNull } from '../../utils/firestoreSafe';
+import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 
 interface BoliviaPaymentModalProps {
   invoice: Invoice;
@@ -66,7 +67,9 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
 }) => {
   const [selectedMethod, setSelectedMethod] = useState<BOPaymentMethod>('simple_qr');
   const [activeCategory, setActiveCategory] = useState('qr');
-  const [step, setStep] = useState<'select' | 'qr' | 'confirm' | 'success'>('select');
+  const [step, setStep] = useState<'select' | 'qr' | 'confirm' | 'success' | 'pending'>(
+    invoice.boliviaPaymentStatus === 'pending_verification' ? 'pending' : 'select'
+  );
   const [copied, setCopied] = useState(false);
   const [paymentVerified, setPaymentVerified] = useState(false);
   const [polling, setPolling] = useState(false);
@@ -147,51 +150,35 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Mark payment as pending in Firestore when user says they paid
+  // Record a pending-verification claim. The browser never marks the invoice held.
   const handleMarkAsPaid = async () => {
     const invoiceId = documentIdOrNull(invoice?.id);
-    const jobId = documentIdOrNull(invoice?.jobId);
     if (!invoiceId) {
       setStep('confirm');
       return;
     }
     try {
-      const invoiceRef = doc(db, 'invoices', invoiceId);
-      await updateDoc(invoiceRef, {
-        boliviaPaymentMethod: selectedMethod,
-        boliviaPaymentReference: reference,
-        boliviaPaymentPendingAt: new Date().toISOString(),
-        boliviaPaymentStatus: 'pending_verification',
+      const response = await fetch(apiUrl('/api/payments/escrow'), {
+        method: 'POST',
+        headers: await authorizedJsonHeaders(),
+        body: JSON.stringify({
+          action: 'submit_bolivia',
+          invoiceId,
+          method: selectedMethod,
+          reference,
+        }),
       });
-      if (jobId) {
-        const jobRef = doc(db, 'jobRequests', jobId);
-        await updateDoc(jobRef, {
-          boliviaPaymentPending: true,
-          boliviaPaymentMethod: selectedMethod,
-        });
-      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'No se pudo registrar el pago');
     } catch (e) {
       console.error('Error marking as paid:', e);
     }
     setStep('confirm');
   };
 
-  // Final confirmation — triggers the normal payment flow
+  // Client confirmation only records the claim. Admin verification moves the invoice to held.
   const handleFinalConfirm = async () => {
-    const invoiceId = documentIdOrNull(invoice?.id);
-    try {
-      if (!invoiceId) throw new Error('Invoice id is missing');
-      const invoiceRef = doc(db, 'invoices', invoiceId);
-      await updateDoc(invoiceRef, {
-        status: 'held',
-        paidAt: new Date().toISOString(),
-        boliviaPaymentStatus: 'client_confirmed',
-        transactionId: `bol_${Date.now()}`,
-      });
-    } catch (e) {
-      console.error('Error confirming:', e);
-    }
-    setStep('success');
+    setStep('pending');
     setTimeout(() => {
       onConfirm();
     }, 2000);
@@ -474,7 +461,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
             </div>
             <h3 className="text-xl font-bold text-gray-900">¿Confirmás el pago?</h3>
             <p className="text-sm text-gray-500 mt-2">
-              Al confirmar avisas al trabajador y al equipo TUFIX que realizaste la transferencia.
+              Al confirmar, el pago queda pendiente de verificación. TUFIX retiene los fondos solo después de confirmar la transferencia.
             </p>
           </div>
 
@@ -529,6 +516,28 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
             ← Volver al QR
           </button>
         </div>
+      </div>
+    </div>
+  );
+
+  if (step === 'pending') return (
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div className="bg-white w-full max-w-sm rounded-[24px] shadow-2xl p-8 text-center">
+        <div className="w-24 h-24 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-6">
+          <Check className="w-12 h-12 text-yellow-600" />
+        </div>
+        <h2 className="text-2xl font-bold text-gray-900">Pago pendiente de verificación</h2>
+        <p className="text-gray-500 mt-2 text-sm">
+          Tu aviso de pago de <strong>Bs. {amount.toFixed(2)}</strong> quedó registrado.
+          El equipo TUFIX verificará la transferencia antes de marcar los fondos como retenidos.
+        </p>
+        <div className="mt-6 bg-yellow-50 rounded-2xl p-4">
+          <p className="text-xs text-yellow-800 font-bold">Referencia: {reference}</p>
+          <p className="text-xs text-yellow-700 mt-1">La factura sigue pendiente hasta la verificación.</p>
+        </div>
+        <button onClick={onClose} className="mt-6 w-full py-3 rounded-xl bg-gray-100 text-gray-700 font-medium">
+          Cerrar
+        </button>
       </div>
     </div>
   );

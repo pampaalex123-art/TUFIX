@@ -236,6 +236,10 @@ export interface Invoice {
   paidAt?: string;
   releasedAt?: string;
   transactionId?: string;
+  boliviaPaymentStatus?: 'pending_verification' | 'verified' | 'client_confirmed';
+  boliviaPaymentMethod?: string;
+  boliviaPaymentReference?: string;
+  boliviaPaymentPendingAt?: string;
 }
 
 export interface Message {
@@ -305,6 +309,7 @@ export interface Dispute {
     resolution?: string;
     createdAt: string;
     resolvedAt?: string;
+    resolvedBy?: string;
     fundResolution?: {
         action: 'release_full' | 'refund_full' | 'refund_partial';
         refundAmount?: number; // Only for partial refund

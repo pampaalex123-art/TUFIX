@@ -154,12 +154,33 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function invoiceMoneyUnchanged() {
+      return request.resource.data.subtotal == resource.data.subtotal
+        && request.resource.data.platformFee == resource.data.platformFee
+        && request.resource.data.total == resource.data.total
+        && request.resource.data.currency == resource.data.currency;
+    }
+
+    function invoiceStatusUnchanged() {
+      return request.resource.data.status == resource.data.status;
+    }
+
+    function invoicePaymentFieldsUnchanged() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['paidAt', 'releasedAt', 'transactionId', 'paymentProvider', 'providerPaymentId']);
+    }
+
     // Invoices use `userId` for the client. Older rules looked at `clientId` only.
+    // C4: clients cannot mark held/released or rewrite amounts. Admin SDK bypasses rules.
     match /invoices/{invoiceId} {
       allow read: if isAuthenticated() && (isInvoiceParty(resource.data) || isAdmin());
       allow create: if isAuthenticated() && (
         isAdmin()
-        || (request.resource.data.keys().hasAny(['workerId']) && request.resource.data.workerId == request.auth.uid)
+        || (
+          request.resource.data.keys().hasAny(['workerId'])
+          && request.resource.data.workerId == request.auth.uid
+          && request.resource.data.status == 'pending'
+        )
       );
       allow update: if isAdmin() || (
         isAuthenticated()
@@ -167,6 +188,9 @@ service cloud.firestore {
         && workerIdSame()
         && clientIdSame()
         && userIdSame()
+        && invoiceStatusUnchanged()
+        && invoiceMoneyUnchanged()
+        && invoicePaymentFieldsUnchanged()
       );
       allow delete: if isAdmin();
     }
@@ -211,11 +235,7 @@ service cloud.firestore {
         || (resource.data.keys().hasAny(['workerId']) && resource.data.workerId == request.auth.uid)
         || (resource.data.keys().hasAny(['userId']) && resource.data.userId == request.auth.uid)
       );
-      allow create: if isAuthenticated() && (
-        isAdmin()
-        || (request.resource.data.keys().hasAny(['clientId']) && request.resource.data.clientId == request.auth.uid)
-        || (request.resource.data.keys().hasAny(['userId']) && request.resource.data.userId == request.auth.uid)
-      );
+      allow create: if isAdmin();
       allow update: if isAdmin();
       allow delete: if isAdmin();
     }
@@ -281,6 +301,11 @@ service cloud.firestore {
     }
 
     match /supportReplyLimits/{key} {
+      allow read, write: if false;
+    }
+
+    // Payment webhook idempotency keys. Admin SDK only.
+    match /processedPaymentEvents/{eventId} {
       allow read, write: if false;
     }
 

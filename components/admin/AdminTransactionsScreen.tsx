@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Transaction, User, Worker } from '../../types';
+import { Invoice, Transaction, User, Worker } from '../../types';
 import { formatCurrency } from '../../constants';
 import { PlatformFeeInline } from '../shared/PlatformFeeLine';
+import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 
 interface AdminTransactionsScreenProps {
     transactions: Transaction[];
+    invoices?: Invoice[];
     users: User[];
     workers: Worker[];
     t: (key: string) => string;
@@ -33,10 +35,33 @@ const StatCard: React.FC<{ title: string; value: string; icon: React.ReactNode }
     </div>
 );
 
-const AdminTransactionsScreen: React.FC<AdminTransactionsScreenProps> = ({ transactions, users, workers, t }) => {
+const AdminTransactionsScreen: React.FC<AdminTransactionsScreenProps> = ({ transactions, invoices = [], users, workers, t }) => {
     const initialFilters: Filters = { search: '', status: 'all', dateStart: '', dateEnd: '', minAmount: '', maxAmount: '' };
     const [filters, setFilters] = useState<Filters>(initialFilters);
     const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({ key: 'paidAt', direction: 'descending' });
+    const [confirmingId, setConfirmingId] = useState<string | null>(null);
+    const [confirmError, setConfirmError] = useState<string>('');
+    const pendingBolivia = (invoices || []).filter(invoice =>
+        invoice.status === 'pending' && invoice.boliviaPaymentStatus === 'pending_verification'
+    );
+
+    const confirmBoliviaPayment = async (invoiceId: string) => {
+        setConfirmingId(invoiceId);
+        setConfirmError('');
+        try {
+            const response = await fetch(apiUrl('/api/payments/escrow'), {
+                method: 'POST',
+                headers: await authorizedJsonHeaders(),
+                body: JSON.stringify({ action: 'confirm_bolivia', invoiceId }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'No se pudo verificar el pago');
+        } catch (error: any) {
+            setConfirmError(error?.message || 'No se pudo verificar el pago');
+        } finally {
+            setConfirmingId(null);
+        }
+    };
 
     const userMap = useMemo(() => new Map(users.map(u => [u.id, u])), [users]);
     const workerMap = useMemo(() => new Map(workers.map(w => [w.id, w])), [workers]);
@@ -115,6 +140,28 @@ const AdminTransactionsScreen: React.FC<AdminTransactionsScreenProps> = ({ trans
 
     return (
         <div className="space-y-6 mt-6">
+            {pendingBolivia.length > 0 && (
+                <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4 space-y-3">
+                    <h2 className="text-lg font-bold text-black">Pagos Bolivia pendientes de verificación ({pendingBolivia.length})</h2>
+                    <p className="text-sm text-black">Estos avisos no retienen fondos hasta que un administrador confirme la transferencia.</p>
+                    {confirmError && <p className="text-sm text-red-600">{confirmError}</p>}
+                    {pendingBolivia.map(invoice => (
+                        <div key={invoice.id} className="bg-white rounded-lg p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                            <div>
+                                <p className="font-semibold text-black">{formatCurrency(invoice.total, invoice.currency)} · {invoice.boliviaPaymentReference || invoice.id.slice(-6)}</p>
+                                <p className="text-xs text-black">{invoice.boliviaPaymentMethod || 'QR / transferencia'} · factura {invoice.id.slice(-6)}</p>
+                            </div>
+                            <button
+                                onClick={() => confirmBoliviaPayment(invoice.id)}
+                                disabled={confirmingId !== null}
+                                className="bg-green-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-700 disabled:opacity-50 text-sm"
+                            >
+                                {confirmingId === invoice.id ? 'Verificando...' : 'Confirmar y retener fondos'}
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard title={t('total platform revenue')} value={formatCurrency(financialStats.platformRevenue, 'USD')} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v.01" /></svg>} />
                 <StatCard title={t('total volume')} value={formatCurrency(financialStats.totalVolume, 'USD')} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>} />

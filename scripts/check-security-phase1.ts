@@ -464,7 +464,7 @@ async function checkNotifications() {
   assert(rules.includes('userId'), 'invoice and notification rules recognize userId');
   assert(rules.includes('oauthStates') && rules.includes('otpChallenges'), 'server-only collections are closed to clients');
 
-  const payout = source('api/admin/approve-payout.ts');
+  const payout = source('api/admin/approve-payout.ts') + source('lib/payments/payout.ts');
   const deleteUser = source('api/admin/delete-user.ts');
   assert(!payout.includes('adminEmails') && !deleteUser.includes('adminEmails'), 'admin routes no longer keep an email allowlist');
   assert(payout.includes('hasAdminClaim') && deleteUser.includes('hasAdminClaim'), 'admin routes check the custom claim');

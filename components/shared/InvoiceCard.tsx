@@ -73,6 +73,8 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, userType, onPay, onV
                  <button onClick={() => onViewReceipt(invoice)} className="w-full bg-slate-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-slate-600 transition text-sm">{t('view receipt')}</button>
             ) : invoice.status === 'held' ? (
                  <p className="text-xs text-center text-black">{t('payment secured')}</p>
+            ) : invoice.status === 'pending' && invoice.boliviaPaymentStatus === 'pending_verification' ? (
+                <p className="text-xs text-center text-black">Pago pendiente de verificación</p>
             ) : invoice.status === 'pending' ? (
                 userType === 'user' ? (
                      <button onClick={() => onPay(invoice)} className="w-full bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700 transition text-sm">{t('pay now')}</button>
