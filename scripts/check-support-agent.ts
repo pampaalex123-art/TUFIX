@@ -14,6 +14,14 @@ import ts from 'typescript';
 import { handleSupportPost, handleSupportReply, type SupportDeps } from '../lib/support/service';
 import { conversationParticipants, decideNotification } from '../lib/security/notifications';
 import { supportSignature, supportSignaturesMatch } from '../lib/support/signature';
+import {
+  evaluateSupportRateLimit,
+  readGlobalRateState,
+  readUserRateState,
+  supportRateLimits,
+  type GlobalRateState,
+  type UserRateState,
+} from '../lib/support/rateLimit';
 import { deliverSupportWebhook } from '../lib/support/webhook';
 import {
   AGENT_ACK,
@@ -108,6 +116,8 @@ function memoryDeps(partial: Partial<SupportDeps> = {}) {
     },
     newId: (prefix) => `${prefix}_${++seq}`,
     replySecret: () => 'reply-secret',
+    consumeSupportQuota: async () => ({ ok: true }),
+    consumeReplyQuota: async () => ({ ok: true }),
     ...partial,
   };
   return { deps, tickets, mirrored, notified };
@@ -401,6 +411,24 @@ function checkSources() {
   const block = rules.slice(rules.indexOf('match /supportTickets/'));
   assert(block.includes('allow read: if isOwner(ticketId) && resource.data.userId == request.auth.uid;'), 'users read only their ticket');
   assert(block.includes('allow create, update, delete: if false;'), 'clients cannot write tickets');
+  for (const collection of ['supportRateLimits', 'supportGlobalLimits', 'supportReplyLimits']) {
+    const start = rules.indexOf(`match /${collection}/`);
+    assert(start >= 0, `${collection} rules are missing`);
+    assert(rules.slice(start, start + 180).includes('allow read, write: if false;'), `${collection} must be server-only`);
+  }
+  const apiFiles: string[] = [];
+  const walkApi = (current: string) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) walkApi(full);
+      else if (entry.name.endsWith('.ts')) apiFiles.push(full);
+    }
+  };
+  walkApi(path.join(root, 'api'));
+  assert(apiFiles.length === 12, `expected 12 serverless functions, found ${apiFiles.length}`);
+  assert(!fs.existsSync(path.join(root, 'api/support/reply.ts')), 'reply must share the support function');
+  assert(source('vercel.json').includes('/api/support?supportAction=reply'), 'reply path must rewrite onto /api/support');
+  assert(!source('package.json').includes('@google/genai'), 'unused Gemini package must be removed');
 
   const spec = /from ['"](\.\.?\/[^'"]+)['"]/g;
   for (const dir of ['api', 'lib']) {
@@ -499,7 +527,6 @@ async function checkEsmLoad() {
     { file: 'api/send-otp.js', method: 'GET', expect: 405 },
     { file: 'api/verify-otp.js', method: 'GET', expect: 405 },
     { file: 'api/support/index.js', method: 'GET', expect: 405 },
-    { file: 'api/support/reply.js', method: 'GET', expect: 405 },
   ];
   for (const handler of handlers) {
     const loaded = await import(pathToFileURL(path.join(outDir, handler.file)).href);
@@ -508,7 +535,138 @@ async function checkEsmLoad() {
     await loaded.default(mockReq({ method: handler.method, query: {} }), res);
     assert(res.statusCode === handler.expect, `${handler.file} ${handler.method} returned ${res.statusCode}, expected ${handler.expect}`);
   }
+  const support = await import(pathToFileURL(path.join(outDir, 'api/support/index.js')).href);
+  const replyGet = mockRes();
+  await support.default(mockReq({ method: 'GET', query: { supportAction: 'reply' } }), replyGet);
+  assert(replyGet.statusCode === 405, `rewritten reply GET returned ${replyGet.statusCode}, expected 405`);
   fs.rmSync(outDir, { recursive: true, force: true });
+}
+
+function limitedDeps(options: { globalDailyLimit?: number } = {}) {
+  const users = new Map<string, UserRateState>();
+  let global: GlobalRateState = { dayWindowStart: 0, dayCount: 0 };
+  let clock = 1_800_000_000_000;
+  let webhookCalls = 0;
+  const limits = { ...supportRateLimits({}), ...(options.globalDailyLimit ? { globalDailyLimit: options.globalDailyLimit } : {}) };
+  const harness = memoryDeps({
+    now: () => clock,
+    deliverWebhook: async () => {
+      webhookCalls += 1;
+      return { ok: true, status: 200 };
+    },
+    consumeSupportQuota: async ({ uid, text, now }) => {
+      const decision = evaluateSupportRateLimit({
+        now,
+        text,
+        user: readUserRateState(users.get(uid) as unknown as Record<string, unknown> | undefined),
+        global: readGlobalRateState(global as unknown as Record<string, unknown>),
+        limits,
+      });
+      if (decision.ok === false) return decision;
+      users.set(uid, decision.user);
+      global = decision.global;
+      return { ok: true };
+    },
+  });
+  return {
+    ...harness,
+    webhookCalls: () => webhookCalls,
+    advance: (ms: number) => {
+      clock += ms;
+    },
+    setUid: (uid: string) => {
+      harness.deps.verifyIdToken = async (token) => {
+        if (token !== 'good-token') throw new Error('bad token');
+        return { uid };
+      };
+    },
+  };
+}
+
+async function postSupport(deps: ReturnType<typeof memoryDeps>['deps'], text: string) {
+  const res = mockRes();
+  await handleSupportPost(mockReq({
+    headers: { authorization: 'Bearer good-token' },
+    body: { text },
+  }) as never, res as never, deps);
+  return res;
+}
+
+async function checkRateLimits() {
+  const cooldown = limitedDeps();
+  const first = await postSupport(cooldown.deps, 'primer mensaje');
+  assert(first.statusCode === 200, `first limited post ${first.statusCode}`);
+  cooldown.advance(5_000);
+  const burst = await postSupport(cooldown.deps, 'segundo mensaje');
+  assert(burst.statusCode === 429, `cooldown should 429, got ${burst.statusCode}`);
+  assert(burst.headers['Retry-After'], 'cooldown sets Retry-After');
+  assert(cooldown.webhookCalls() === 1, 'cooldown must not fire a second webhook');
+  assert(cooldown.notified.length === 0, 'cooldown must not notify the admin');
+  assert(cooldown.tickets.get('user123')?.messages.filter((message) => message.role === 'user').length === 1, 'cooldown must not store the second message');
+
+  const duplicate = limitedDeps();
+  await postSupport(duplicate.deps, 'Mismo   texto');
+  duplicate.advance(30_000);
+  const again = await postSupport(duplicate.deps, 'mismo texto');
+  assert(again.statusCode === 429, `duplicate should 429, got ${again.statusCode}`);
+  assert(duplicate.webhookCalls() === 1, 'duplicate must not fire the webhook');
+
+  const hourly = limitedDeps();
+  for (let i = 0; i < 5; i += 1) {
+    const res = await postSupport(hourly.deps, `mensaje horario ${i}`);
+    assert(res.statusCode === 200, `hourly message ${i} status ${res.statusCode}`);
+    hourly.advance(130_000);
+  }
+  const sixth = await postSupport(hourly.deps, 'mensaje horario 5');
+  assert(sixth.statusCode === 429, `sixth hourly message should 429, got ${sixth.statusCode}`);
+  assert(hourly.webhookCalls() === 5, 'hourly cap must stop the webhook');
+
+  const daily = limitedDeps();
+  for (let i = 0; i < 15; i += 1) {
+    const res = await postSupport(daily.deps, `mensaje diario ${i}`);
+    assert(res.statusCode === 200, `daily message ${i} status ${res.statusCode}`);
+    daily.advance((i + 1) % 5 === 0 ? 3_700_000 : 130_000);
+  }
+  const sixteenth = await postSupport(daily.deps, 'mensaje diario 15');
+  assert(sixteenth.statusCode === 429, `daily cap should 429, got ${sixteenth.statusCode}`);
+  assert(daily.webhookCalls() === 15, 'daily cap must stop the webhook');
+
+  const global = limitedDeps({ globalDailyLimit: 1 });
+  const globalFirst = await postSupport(global.deps, 'usuario uno');
+  assert(globalFirst.statusCode === 200, 'first global message is accepted');
+  global.setUid('user456');
+  global.advance(130_000);
+  const globalSecond = await postSupport(global.deps, 'usuario dos');
+  assert(globalSecond.statusCode === 429, `global cap should 429, got ${globalSecond.statusCode}`);
+  assert(global.webhookCalls() === 1, 'global cap must stop the webhook');
+  assert(global.notified.length === 0, 'global cap must not escalate to admin');
+
+  const broken = memoryDeps({
+    consumeSupportQuota: async () => {
+      throw new Error('firestore unavailable');
+    },
+    deliverWebhook: async () => {
+      throw new Error('webhook must not run when the limiter fails');
+    },
+  });
+  const failed = await postSupport(broken.deps, 'no debe salir');
+  assert(failed.statusCode === 503, `limiter failure should 503, got ${failed.statusCode}`);
+  assert(broken.tickets.size === 0, 'limiter failure must not write a ticket');
+  assert(broken.notified.length === 0, 'limiter failure must not notify the admin');
+
+  const huge = mockRes();
+  await handleSupportPost(mockReq({
+    headers: { authorization: 'Bearer good-token', 'content-length': '9000' },
+    body: { text: 'hola' },
+  }) as never, huge as never, memoryDeps().deps);
+  assert(huge.statusCode === 413, `oversized body should 413, got ${huge.statusCode}`);
+
+  const foreign = mockRes();
+  await handleSupportPost(mockReq({
+    headers: { authorization: 'Bearer good-token', origin: 'https://evil.example' },
+    body: { text: 'hola' },
+  }) as never, foreign as never, memoryDeps().deps);
+  assert(foreign.statusCode === 403, `foreign origin should 403, got ${foreign.statusCode}`);
 }
 
 async function main() {
@@ -516,6 +674,7 @@ async function main() {
   await checkHappyPath();
   await checkFallback();
   await checkReplyGuards();
+  await checkRateLimits();
   checkSources();
   await checkEsmLoad();
   console.log('support agent checks passed');

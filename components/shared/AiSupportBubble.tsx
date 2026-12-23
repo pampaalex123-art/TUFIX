@@ -97,10 +97,20 @@ const AiSupportBubble: React.FC<AiSupportBubbleProps> = ({
       });
       const body = await response.json().catch(() => ({}));
       if (response.status === 401) {
+        setUserInput(input);
+        setPending(null);
         setNotice(t('support sign in welcome'));
         return;
       }
+      if (response.status === 429) {
+        setUserInput(input);
+        setPending(null);
+        setNotice(t('support rate limited'));
+        return;
+      }
       if (!response.ok || !body?.ticket) {
+        setUserInput(input);
+        setPending(null);
         setNotice(body?.error === 'message_too_long' ? t('support message too long') : t('ai support error'));
         return;
       }

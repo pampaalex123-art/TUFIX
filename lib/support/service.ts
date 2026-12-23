@@ -2,11 +2,19 @@ import { randomBytes } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { productionNotificationDeps } from '../../api/notifications/send.js';
 import { getAdminAuth, getAdminDb } from '../firebaseAdmin.js';
-import { applyCors, bearerToken } from '../http.js';
+import { applyCors, bearerToken, isAllowedOrigin } from '../http.js';
 import { hasAdminClaim } from '../security/adminClaim.js';
 import { conversationParticipants, decideNotification } from '../security/notifications.js';
 import { supportSignaturesMatch } from './signature.js';
 import { deliverSupportWebhook, webhookConfig, type WebhookDelivery } from './webhook.js';
+import {
+  evaluateReplyRateLimit,
+  evaluateSupportRateLimit,
+  readGlobalRateState,
+  readReplyRateState,
+  readUserRateState,
+  supportRateLimits,
+} from './rateLimit.js';
 import {
   AGENT_ACK,
   HUMAN_ACK,
@@ -59,6 +67,39 @@ export interface SupportDeps {
   now: () => number;
   newId: (prefix: string) => string;
   replySecret: () => string;
+  consumeSupportQuota: (input: { uid: string; text: string; now: number }) => Promise<
+    { ok: true } | { ok: false; retryAfter: number; reason: string }
+  >;
+  consumeReplyQuota: (now: number) => Promise<{ ok: true } | { ok: false; retryAfter: number }>;
+}
+
+const MAX_SUPPORT_BODY_BYTES = 8192;
+
+function requestOrigin(req: VercelRequest): string | undefined {
+  const raw = req.headers.origin;
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
+function originRejected(req: VercelRequest): boolean {
+  const origin = requestOrigin(req);
+  if (!origin) return false;
+  return !isAllowedOrigin(origin);
+}
+
+function bodyTooLarge(req: VercelRequest): boolean {
+  const rawLength = req.headers['content-length'];
+  const length = Number(Array.isArray(rawLength) ? rawLength[0] : rawLength);
+  if (Number.isFinite(length) && length > MAX_SUPPORT_BODY_BYTES) return true;
+  try {
+    return JSON.stringify(req.body ?? {}).length > MAX_SUPPORT_BODY_BYTES;
+  } catch {
+    return true;
+  }
+}
+
+function rejectLimited(res: VercelResponse, retryAfter: number, error: string) {
+  res.setHeader('Retry-After', String(Math.max(1, retryAfter)));
+  return res.status(429).json({ error, retryAfter: Math.max(1, retryAfter) });
 }
 
 const DEFAULT_ADMIN_EMAIL = 'alejandro.finochietti@yahoo.com.ar';
@@ -148,6 +189,8 @@ export async function handleSupportPost(
     return;
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
+  if (originRejected(req)) return res.status(403).json({ error: 'origin_not_allowed' });
+  if (bodyTooLarge(req)) return res.status(413).json({ error: 'payload_too_large' });
 
   try {
     const token = bearerToken(req);
@@ -165,6 +208,15 @@ export async function handleSupportPost(
     if (text.ok === false) {
       return res.status(400).json({ error: text.error === 'too_long' ? 'message_too_long' : 'empty_message' });
     }
+
+    let quota: { ok: true } | { ok: false; retryAfter: number; reason: string };
+    try {
+      quota = await deps.consumeSupportQuota({ uid: caller.uid, text: text.text, now: deps.now() });
+    } catch (error) {
+      console.error('support rate limit failed', error instanceof Error ? error.message : 'unknown');
+      return res.status(503).json({ error: 'unavailable' });
+    }
+    if (quota.ok === false) return rejectLimited(res, quota.retryAfter, 'rate_limited');
 
     const profiles = await deps.loadProfiles(caller.uid);
     const role: SupportRole = resolveSupportRole(req.body?.role, profiles);
@@ -215,11 +267,21 @@ export async function handleSupportReply(
     return;
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
+  if (originRejected(req)) return res.status(403).json({ error: 'origin_not_allowed' });
+  if (bodyTooLarge(req)) return res.status(413).json({ error: 'payload_too_large' });
 
   const secret = deps.replySecret();
   if (!secret) return res.status(503).json({ error: 'reply_not_configured' });
   const token = bearerToken(req);
   if (!token || !supportSignaturesMatch(token, secret)) return res.status(401).json({ error: 'unauthorized' });
+
+  try {
+    const quota = await deps.consumeReplyQuota(deps.now());
+    if (quota.ok === false) return rejectLimited(res, quota.retryAfter, 'rate_limited');
+  } catch (error) {
+    console.error('support reply rate limit failed', error instanceof Error ? error.message : 'unknown');
+    return res.status(503).json({ error: 'unavailable' });
+  }
 
   try {
     const ticketId = typeof req.body?.ticketId === 'string' ? req.body.ticketId.trim() : '';
@@ -427,6 +489,42 @@ export function productionSupportDeps(env: NodeJS.ProcessEnv = process.env): Sup
     now: () => Date.now(),
     newId: (prefix) => `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString('hex')}`,
     replySecret: () => env.SUPPORT_AGENT_REPLY_SECRET?.trim() || '',
+    consumeSupportQuota: async ({ uid, text, now }) => {
+      const limits = supportRateLimits(env);
+      const db = getAdminDb();
+      const userRef = db.collection('supportRateLimits').doc(uid);
+      const globalRef = db.collection('supportGlobalLimits').doc('daily');
+      return db.runTransaction(async (tx) => {
+        const [userSnap, globalSnap] = await Promise.all([tx.get(userRef), tx.get(globalRef)]);
+        const decision = evaluateSupportRateLimit({
+          now,
+          text,
+          user: readUserRateState(userSnap.exists ? userSnap.data() as Record<string, unknown> : undefined),
+          global: readGlobalRateState(globalSnap.exists ? globalSnap.data() as Record<string, unknown> : undefined),
+          limits,
+        });
+        if (decision.ok === false) return decision;
+        tx.set(userRef, decision.user);
+        tx.set(globalRef, decision.global);
+        return { ok: true as const };
+      });
+    },
+    consumeReplyQuota: async (now) => {
+      const limits = supportRateLimits(env);
+      const db = getAdminDb();
+      const ref = db.collection('supportReplyLimits').doc('minute');
+      return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const decision = evaluateReplyRateLimit({
+          now,
+          state: readReplyRateState(snap.exists ? snap.data() as Record<string, unknown> : undefined),
+          limit: limits.replyPerMinute,
+        });
+        if (decision.ok === false) return decision;
+        tx.set(ref, decision.state);
+        return { ok: true as const };
+      });
+    },
   };
 }
 

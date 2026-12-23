@@ -11,10 +11,21 @@ export type WebhookDelivery =
   | { ok: true; status: number }
   | { ok: false; reason: 'unconfigured' | 'http' | 'timeout' | 'network'; status?: number };
 
+function webhookUrlAllowed(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:') return true;
+    // Local webhook stubs only. A remote http URL would send the HMAC secret in the clear.
+    return parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
+  } catch {
+    return false;
+  }
+}
+
 export function webhookConfig(env: NodeJS.ProcessEnv = process.env): { url: string; secret: string } | null {
   const url = env.SUPPORT_AGENT_WEBHOOK_URL?.trim() || '';
   const secret = env.SUPPORT_AGENT_WEBHOOK_SECRET || '';
-  if (!url || !secret) return null;
+  if (!url || !secret || !webhookUrlAllowed(url)) return null;
   return { url, secret };
 }
 

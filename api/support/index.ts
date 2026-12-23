@@ -1,14 +1,24 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { handleSupportPost } from '../../lib/support/service.js';
+import { firstQueryValue } from '../../lib/http.js';
+import { handleSupportPost, handleSupportReply } from '../../lib/support/service.js';
 
 /**
+ * One Hobby function serves both public paths.
  * POST /api/support
- * Authorization: Bearer <Firebase ID token>
- * Body: { text: string, role?: "user"|"worker"|"admin"|"company", category?: "general"|"bug"|"account"|"billing"|"safety"|"other" }
- *
- * Saves supportTickets/{uid} and wakes SUPPORT_AGENT_WEBHOOK_URL.
- * A missing webhook, a non-2xx response, or a timeout falls back to needs_human.
+ *   Authorization: Bearer <Firebase ID token>
+ *   Body: { text, role?, category? }
+ * POST /api/support/reply
+ *   Rewritten to /api/support?supportAction=reply
+ *   Authorization: Bearer <SUPPORT_AGENT_REPLY_SECRET>
+ *   Body: { ticketId, text?, status?, category? }
  */
+function isReplyRequest(req: VercelRequest): boolean {
+  if (firstQueryValue(req.query?.supportAction) === 'reply') return true;
+  const path = typeof req.url === 'string' ? req.url.split('?')[0] : '';
+  return path === '/api/support/reply' || path.endsWith('/support/reply');
+}
+
 export default function handler(req: VercelRequest, res: VercelResponse) {
+  if (isReplyRequest(req)) return handleSupportReply(req, res);
   return handleSupportPost(req, res);
 }
