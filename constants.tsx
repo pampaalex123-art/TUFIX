@@ -131,6 +131,30 @@ export const SERVICE_CATEGORIES = [
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 3.75v16.5M8.25 3.75v16.5M12 3.75v16.5M15.75 3.75v16.5M19.5 3.75v16.5M2.25 9h19.5" />,
   },
   {
+    name: ServiceCategory.MAKEUP_ARTIST,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.043-.025a15.994 15.994 0 011.622-3.395m3.42 3.42a15.995 15.995 0 004.764-4.648l3.876-5.814a1.151 1.151 0 00-1.597-1.597L14.146 6.32a15.996 15.996 0 00-4.649 4.763m3.42 3.42a6.776 6.776 0 00-3.42-3.42" />,
+  },
+  {
+    name: ServiceCategory.NAIL_TECHNICIAN,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M10.05 4.575a1.575 1.575 0 10-3.15 0v3m3.15-3v-1.5a1.575 1.575 0 013.15 0v1.5m-3.15 0l.075 5.925m3.075.75V4.575m0 0a1.575 1.575 0 013.15 0V15M6.9 7.575a1.575 1.575 0 10-3.15 0v8.175a6.75 6.75 0 006.75 6.75h2.018a5.25 5.25 0 003.712-1.538l1.732-1.732a5.25 5.25 0 001.538-3.712l.003-2.024a.668.668 0 01.198-.471 1.575 1.575 0 10-2.228-2.228 3.818 3.818 0 00-1.12 2.687M6.9 7.575V12m6.27 4.318A4.49 4.49 0 0116.35 15m.002 0h-.002" />,
+  },
+  {
+    name: ServiceCategory.BROW_LASH_SPECIALIST,
+    icon: <><path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></>,
+  },
+  {
+    name: ServiceCategory.WAXING_SPECIALIST,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M7.848 8.25l1.536.887M7.848 8.25a3 3 0 11-5.196-3 3 3 0 015.196 3zm1.536.887a2.165 2.165 0 011.083 1.839c.005.351.054.695.14 1.024M9.384 9.137l2.077 1.199M7.848 15.75l1.536-.887m-1.536.887a3 3 0 11-5.196 3 3 3 0 015.196-3zm1.536-.887a2.165 2.165 0 001.083-1.838c.005-.352.054-.695.14-1.025m-1.223 2.863l2.077-1.199m0-3.328a4.323 4.323 0 012.068-1.379l5.325-1.628a4.5 4.5 0 012.48-.044l.803.215-7.794 4.5m-2.882-1.664A4.331 4.331 0 0010.607 12m3.736 0l7.794 4.5-.802.215a4.5 4.5 0 01-2.48-.043l-5.326-1.629a4.324 4.324 0 01-2.068-1.379M14.343 12l-2.882 1.664" />,
+  },
+  {
+    name: ServiceCategory.ESTHETICIAN,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.182 15.182a4.5 4.5 0 01-6.364 0M21 12a9 9 0 11-18 0 9 9 0 0118 0zM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75zm-.375 0h.008v.015h-.008V9.75zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75zm-.375 0h.008v.015h-.008V9.75z" />,
+  },
+  {
+    name: ServiceCategory.COLORIST_STYLIST,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4.098 19.902a3.75 3.75 0 005.304 0l6.401-6.402M6.75 21A3.75 3.75 0 013 17.25V4.125C3 3.504 3.504 3 4.125 3h5.25c.621 0 1.125.504 1.125 1.125v4.072M6.75 21a3.75 3.75 0 003.75-3.75V8.197M6.75 21h13.125c.621 0 1.125-.504 1.125-1.125v-5.25c0-.621-.504-1.125-1.125-1.125h-4.072M10.5 8.197l2.88-2.88c.438-.439 1.15-.439 1.591 0l3.712 3.713c.44.44.44 1.152 0 1.59l-2.879 2.88M6.75 17.25h.008v.008H6.75v-.008z" />,
+  },
+  {
     name: ServiceCategory.MAIL_CARRIER,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />,
   },
@@ -220,10 +244,8 @@ export const SUPER_CATEGORIES = [
             ServiceCategory.WAITER,
             ServiceCategory.TAXI_DRIVER,
             ServiceCategory.MECHANIC,
-            ServiceCategory.HAIRDRESSER,
             ServiceCategory.BAKER,
             ServiceCategory.TAILOR,
-            ServiceCategory.BARBER,
             ServiceCategory.MAIL_CARRIER,
             ServiceCategory.LOCKSMITH,
             ServiceCategory.DJ,
@@ -305,6 +327,21 @@ export const SUPER_CATEGORIES = [
             ServiceCategory.SECURITY_GUARD,
         ]
     },
+    {
+        name: 'belleza estetica',
+        icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM12 21a9 9 0 110-18 9 9 0 010 18z" />,
+        imageUrl: 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=400&q=80',
+        subCategories: [
+            ServiceCategory.HAIRDRESSER,
+            ServiceCategory.COLORIST_STYLIST,
+            ServiceCategory.BARBER,
+            ServiceCategory.MAKEUP_ARTIST,
+            ServiceCategory.NAIL_TECHNICIAN,
+            ServiceCategory.BROW_LASH_SPECIALIST,
+            ServiceCategory.WAXING_SPECIALIST,
+            ServiceCategory.ESTHETICIAN,
+        ]
+    },
 ];
 
 export const JOB_TYPE_OPTIONS: Record<ServiceCategory, string[]> = {
@@ -331,10 +368,16 @@ export const JOB_TYPE_OPTIONS: Record<ServiceCategory, string[]> = {
   [ServiceCategory.WAITER]: ['Event Serving', 'Bartending', 'Restaurant Staffing', 'Fine Dining Service', 'Banquets'],
   [ServiceCategory.TAXI_DRIVER]: ['Airport Transfer', 'City Tours', 'Corporate Transport', 'Package Delivery', 'Local Rides'],
   [ServiceCategory.MECHANIC]: ['Oil Change', 'Brake Repair', 'Engine Diagnostics', 'Tire Rotation', 'General Maintenance'],
-  [ServiceCategory.HAIRDRESSER]: ['Cut & Style', 'Coloring', 'Highlights', 'Updos & Styling', 'Hair Treatments'],
+  [ServiceCategory.HAIRDRESSER]: ['Cut & Style', 'Coloring', 'Highlights', 'Updos & Styling', 'Hair Treatments', 'Balayage', 'Blowout & Styling', 'Bridal & Event Hair', 'Color Correction', 'Hair Extensions'],
   [ServiceCategory.BAKER]: ['Custom Cakes', 'Wedding Cakes', 'Bread Baking', 'Pastries & Desserts', 'Artisan Breads'],
   [ServiceCategory.TAILOR]: ['Alterations', 'Custom Clothing', 'Suit Fitting', 'Dressmaking', 'Repairs & Mending'],
   [ServiceCategory.BARBER]: ['Classic Haircut', 'Beard Trim', 'Hot Towel Shave', 'Fades & Tapers', 'Head Shave'],
+  [ServiceCategory.MAKEUP_ARTIST]: ['Social Makeup', 'Event Makeup', 'Bridal Makeup', 'Editorial & Photoshoot Makeup', 'Makeup Lessons'],
+  [ServiceCategory.NAIL_TECHNICIAN]: ['Manicure', 'Pedicure', 'Gel & Semi-Permanent Nails', 'Acrylic & Sculpted Nails', 'Nail Art'],
+  [ServiceCategory.BROW_LASH_SPECIALIST]: ['Eyebrow Shaping & Design', 'Microblading & Shading', 'Brow Lamination', 'Lash Lift', 'Eyelash Extensions'],
+  [ServiceCategory.WAXING_SPECIALIST]: ['Full Body Waxing', 'Facial Waxing', 'Bikini & Brazilian Wax', 'Sugaring', 'Laser Hair Removal'],
+  [ServiceCategory.ESTHETICIAN]: ['Deep Facial Cleansing', 'Hydration & Anti-Aging', 'Chemical Peels', 'Dermaplaning', 'Acne Treatment'],
+  [ServiceCategory.COLORIST_STYLIST]: ['Hair Coloring', 'Balayage & Highlights', 'Color Correction', 'Blowout & Styling', 'Bridal & Event Hairstyles', 'Hair Treatments'],
   [ServiceCategory.MAIL_CARRIER]: ['Local Package Delivery', 'Document Courier', 'Bulk Mail Handling', 'Scheduled Pickups'],
   [ServiceCategory.DOCTOR]: ['General Consultation', 'Annual Check-up', 'Minor Illness Treatment', 'Health Screening', 'Vaccinations'],
   [ServiceCategory.NURSE]: ['Home Care', 'Wound Dressing', 'Medication Administration', 'Post-operative Care', 'Health Monitoring'],

@@ -32,6 +32,13 @@ export enum ServiceCategory {
   TAILOR = 'Tailor',
   BARBER = 'Barber',
   MAIL_CARRIER = 'Mail Carrier',
+  // Beauty and styling
+  MAKEUP_ARTIST = 'Makeup Artist',
+  NAIL_TECHNICIAN = 'Nail Technician',
+  BROW_LASH_SPECIALIST = 'Brow & Lash Specialist',
+  WAXING_SPECIALIST = 'Waxing Specialist',
+  ESTHETICIAN = 'Esthetician',
+  COLORIST_STYLIST = 'Colorist / Stylist',
   // New categories for 'Salud'
   DOCTOR = 'Doctor',
   NURSE = 'Nurse',
