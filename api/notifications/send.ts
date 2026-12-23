@@ -1,15 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getAdminAuth, getAdminDb, getAdminMessaging } from '../../lib/firebaseAdmin';
-import { applyCors, bearerToken } from '../../lib/http';
-import { hasAdminClaim } from '../../lib/security/adminClaim';
+import { getAdminAuth, getAdminDb, getAdminMessaging } from '../../lib/firebaseAdmin.js';
+import { applyCors, bearerToken } from '../../lib/http.js';
+import { hasAdminClaim } from '../../lib/security/adminClaim.js';
 import {
   conversationParticipants,
   decideNotification,
   jobSnapshotFromDoc,
   type BuiltNotification,
   type JobSnapshot,
-} from '../../lib/security/notifications';
+} from '../../lib/security/notifications.js';
 
 export interface NotificationDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;
