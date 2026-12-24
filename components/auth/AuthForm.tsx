@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { UserType } from '../../types';
 import { ARGENTINA_ENABLED, COUNTRY_CODES, DEFAULT_MARKET_COUNTRY, marketplaceCountryOptions } from '../../constants';
 import TermsModal from '../shared/TermsModal';
+import { loginErrorKey } from '../../utils/authErrors';
 
 interface AuthFormProps {
   userType: UserType;
@@ -66,19 +67,19 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
     try {
       if (mode === 'signup') {
         if(userType === 'admin') {
-            setError(t('admin accounts cannot be created'));
+            setError('admin accounts cannot be created');
             return;
         }
         if (!acceptedTerms) {
-          setError(t('must_accept_terms'));
+          setError('must_accept_terms');
           return;
         }
         if (formData.password !== formData.confirmPassword) {
-          setError(t('passwords_do_not_match'));
+          setError('passwords_do_not_match');
           return;
         }
         if (!formData.name.trim() || !formData.email.trim() || !formData.password.trim() || !formData.idNumber.trim() || !formData.phoneNumber.trim()) {
-          setError(t('fill_all_fields'));
+          setError('fill_all_fields');
           return;
         }
         const signUpError = await onSignUp(formData);
@@ -87,7 +88,7 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
         }
       } else {
         if (!formData.email.trim() || !formData.password.trim()) {
-          setError(t('fill_all_fields'));
+          setError('fill_all_fields');
           return;
         }
         const loginError = await onLogin(formData);
@@ -96,7 +97,7 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
         }
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t('fill_all_fields'));
+      setError(mode === 'login' ? loginErrorKey(err) : (err instanceof Error ? err.message : 'fill_all_fields'));
     } finally {
       setIsLoading(false);
     }
@@ -277,7 +278,7 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
             </div>
         )}
         
-        {error && <p className="text-sm text-red-500 text-center">{error}</p>}
+        {error && <p className="text-sm text-red-500 text-center">{t(error)}</p>}
 
         <button type="submit" disabled={isLoading || (mode === 'signup' && !acceptedTerms)} className={`w-full text-white font-bold py-3 px-4 rounded-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 transition duration-300 ease-in-out shadow-md flex justify-center items-center gap-2 ${isLoading ? 'bg-purple-600 cursor-wait' : 'bg-purple-600 hover:bg-purple-700 disabled:bg-slate-300 disabled:cursor-not-allowed'}`}>
           {isLoading ? (
