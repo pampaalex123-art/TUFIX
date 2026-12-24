@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { User, Worker, JobRequest, ServiceCategory, Transaction, Dispute, AppNotification, Message, Invoice } from '../../types';
-import { SERVICE_CATEGORIES } from '../../constants';
+import { SERVICE_CATEGORIES, formatCurrency } from '../../constants';
 import AdminTransactionsScreen from './AdminTransactionsScreen';
 import AdminDisputesScreen from '../new/AdminDisputesScreen';
 import AppAnalyticsDashboard from './AppAnalyticsDashboard';
@@ -632,7 +632,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                                 <td className="px-6 py-4 flex items-center space-x-3"><img className="w-10 h-10 rounded-full" src={worker.avatarUrl} alt={worker.name}/><div><p className="font-medium text-black">{worker.name}</p><p className="text-xs text-black">{worker.email}</p></div></td>
                                 <td className="px-6 py-4"><span className="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">{t(worker.service)}</span></td>
                                 <td className="px-6 py-4">{worker.location}</td><td className="px-6 py-4">{(worker.rating || 0).toFixed(1)} ★</td>
-                                <td className="px-6 py-4">{worker.jobsCompleted}</td><td className="px-6 py-4">${(worker.totalEarnings || 0).toFixed(2)}</td>
+                                <td className="px-6 py-4">{worker.jobsCompleted}</td><td className="px-6 py-4">{formatCurrency(worker.totalEarnings || 0, worker.avgJobCost?.currency || 'BOB')}</td>
                                 <td className="px-6 py-4">{new Date(worker.signupDate).toLocaleDateString()}</td>
                                 <td className="px-6 py-4">
                                     <button 
@@ -692,7 +692,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                                         </div>
                                         <div className="col-span-2 flex justify-between bg-slate-50 p-2 rounded">
                                             <span className="text-black opacity-60">{t('earnings')}</span>
-                                            <span className="font-bold text-black">${(worker.totalEarnings || 0).toFixed(2)}</span>
+                                            <span className="font-bold text-black">{formatCurrency(worker.totalEarnings || 0, worker.avgJobCost?.currency || 'BOB')}</span>
                                         </div>
                                     </div>
                                 </div>

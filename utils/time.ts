@@ -56,6 +56,21 @@ export const toLocalDateString = (date: Date): string => {
 export const addLocalDays = (date: Date, days: number): Date =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
+/** Move a calendar cursor by whole months without the 31st `setMonth` rollover. */
+export const shiftCalendarMonth = (date: Date, delta: number): Date =>
+  new Date(date.getFullYear(), date.getMonth() + delta, 1);
+
+/**
+ * True when `slot` (`HH:MM`) is already in the past on the user's local clock
+ * for `date`. Future dates, including overnight spillover onto tomorrow, stay open.
+ */
+export const isSlotPastOnDate = (date: Date, slot: string, now: Date = new Date()): boolean => {
+  if (toLocalDateString(date) !== toLocalDateString(now)) return false;
+  const slotMinutes = parseClockMinutes(slot);
+  if (slotMinutes === null) return false;
+  return slotMinutes <= now.getHours() * 60 + now.getMinutes();
+};
+
 export const formatTime12hr = (time24: string, language?: string): string => {
   if (!time24) return '';
   const [hours, minutes] = time24.split(':');

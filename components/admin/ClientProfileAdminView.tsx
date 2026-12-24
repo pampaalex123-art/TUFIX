@@ -1,6 +1,7 @@
 import React from 'react';
 import { User, JobRequest, Worker, Message, Invoice } from '../../types';
 import StarRating from '../common/StarRating';
+import { formatCurrency } from '../../constants';
 
 interface ClientProfileAdminViewProps {
   user: User;
@@ -100,7 +101,7 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
                             </div>
                             <div className="mt-2 sm:mt-0 text-right">
                                 {job.status === 'completed' && job.finalPrice && (
-                                    <p className="text-lg font-bold text-green-600">${job.finalPrice.toFixed(2)}</p>
+                                    <p className="text-lg font-bold text-green-600">{formatCurrency(job.finalPrice, clientInvoices.find(invoice => invoice.jobId === job.id)?.currency || 'BOB')}</p>
                                 )}
                                 {job.userReview && (
                                     <div className="flex items-center justify-end mt-1">
@@ -124,7 +125,7 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
                         <div key={invoice.id} className="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
                             <div className="flex justify-between items-start mb-2">
                                 <div>
-                                    <p className="font-bold text-black">${invoice.total.toFixed(2)} {invoice.currency}</p>
+                                    <p className="font-bold text-black">{formatCurrency(invoice.total, invoice.currency || 'BOB')}</p>
                                     <p className="text-xs text-black opacity-60">{formatDate(invoice.createdAt)}</p>
                                 </div>
                                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
@@ -140,7 +141,7 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
                                 {invoice.items.map((item, idx) => (
                                     <div key={idx} className="flex justify-between text-xs text-black opacity-80">
                                         <span>{item.description}</span>
-                                        <span>${item.amount.toFixed(2)}</span>
+                                        <span>{formatCurrency(item.amount, invoice.currency || 'BOB')}</span>
                                     </div>
                                 ))}
                             </div>
