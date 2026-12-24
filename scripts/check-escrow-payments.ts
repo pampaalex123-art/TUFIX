@@ -455,7 +455,8 @@ async function checkRepoGuards() {
   const paymentModal = source('components/shared/PaymentModal.tsx');
   assert(paymentModal.includes('authorizedJsonHeaders'), 'payment modal sends the Firebase ID token');
   assert(!paymentModal.includes("currency_id: invoice.currency || 'ARS'"), 'payment modal no longer defaults missing currency to ARS');
-  assert(paymentModal.includes('Buenos Aires'), 'Buenos Aires placeholder is left for PR #10');
+  assert(paymentModal.includes("t('job location placeholder')"), 'PR #10 Bolivia location placeholder is preserved');
+  assert(!paymentModal.includes('Buenos Aires'), 'PaymentModal no longer uses the Buenos Aires placeholder');
 
   assert(!source('api/Stripe/create-session.ts').includes("Allow-Origin', '*'"), 'stripe session CORS is not wildcard');
   assert(!source('api/mercadopago/create-preference.ts').includes("Allow-Origin', '*'"), 'mercado pago CORS is not wildcard');
