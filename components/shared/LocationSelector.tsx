@@ -15,6 +15,7 @@ import '@reach/combobox/styles.css';
 import { MapPin, Navigation, X, Save, Bookmark } from 'lucide-react';
 import { auth, db } from '../../firebase';
 import { doc, getDoc, updateDoc, arrayUnion } from 'firebase/firestore';
+import { useTranslations } from './LoginScreen';
 
 const libraries: ("places")[] = ["places"];
 
@@ -42,6 +43,7 @@ const defaultCenter = {
 };
 
 const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, setSelectedLocation }) => {
+  const { t } = useTranslations();
   const { isLoaded, loadError } = useLoadScript({
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
     libraries,
@@ -149,7 +151,7 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
   };
 
   const handleSaveLocation = async () => {
-    let address = `Ubicación seleccionada (${markerPosition.lat.toFixed(4)}, ${markerPosition.lng.toFixed(4)})`;
+    let address = t('selected_location_fallback', { lat: markerPosition.lat.toFixed(4), lng: markerPosition.lng.toFixed(4) });
     
     try {
       const results = await getGeocode({ location: markerPosition });
@@ -198,13 +200,13 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
     setSelectedLocation({ address: loc.address, lat: loc.lat, lng: loc.lng });
   };
 
-  if (loadError) return <div>Error loading maps</div>;
-  if (!isLoaded) return <div>Loading Maps...</div>;
+  if (loadError) return <div>{t('error_loading_maps')}</div>;
+  if (!isLoaded) return <div>{t('loading_maps')}</div>;
 
   return (
     <div className="w-full space-y-4">
       <div className="flex flex-col space-y-2">
-        <label className="text-sm font-bold text-gray-700">Ubicación del Servicio</label>
+        <label className="text-sm font-bold text-gray-700">{t('service_location_label')}</label>
         
         <div className="flex gap-2">
           <div className="relative flex-1">
@@ -216,7 +218,7 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
                   onChange={(e) => setValue(e.target.value)}
                   disabled={!ready}
                   className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-600 focus:border-transparent outline-none transition-all"
-                  placeholder="Buscar dirección..."
+                  placeholder={t('search_address_placeholder')}
                 />
               </div>
               <ComboboxPopover className="z-50 rounded-xl shadow-lg border border-gray-100 bg-white mt-1">
@@ -237,10 +239,10 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
           <button
             onClick={openMapModal}
             className="px-4 py-3 bg-purple-100 text-purple-600 rounded-xl hover:bg-purple-200 transition-colors flex items-center gap-2 flex-shrink-0 font-medium"
-            title="Use Current Location"
+            title={t('use_current_location')}
           >
             <Navigation className="w-5 h-5" />
-            <span className="hidden sm:inline">Use Current Location</span>
+            <span className="hidden sm:inline">{t('use_current_location')}</span>
           </button>
         </div>
       </div>
@@ -264,7 +266,7 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
         <p className="text-sm text-gray-600 flex items-start gap-2">
           <MapPin className="w-4 h-4 mt-0.5 text-purple-600 flex-shrink-0" />
           <span className="font-medium">
-            {selectedLocation ? selectedLocation.address : "No se proporcionó ubicación"}
+            {selectedLocation ? selectedLocation.address : t('no_location_provided')}
           </span>
         </p>
       </div>
@@ -273,7 +275,7 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col">
             <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="font-bold text-gray-900">Seleccionar Ubicación</h3>
+              <h3 className="font-bold text-gray-900">{t('select_location_title')}</h3>
               <button onClick={() => setShowMapModal(false)} className="p-1 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100">
                 <X className="w-5 h-5" />
               </button>
@@ -283,7 +285,7 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
               {isGettingLocation && (
                 <div className="text-sm text-purple-600 flex items-center gap-2">
                   <div className="w-4 h-4 border-2 border-purple-600 border-t-transparent rounded-full animate-spin" />
-                  Obteniendo tu ubicación...
+                  {t('getting_your_location')}
                 </div>
               )}
               
@@ -307,16 +309,16 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
               </div>
               
               <p className="text-xs text-gray-500 text-center">
-                Puedes arrastrar el marcador o hacer clic en el mapa para ajustar la ubicación.
+                {t('map_adjust_hint')}
               </p>
 
               <div>
-                <label className="text-xs font-bold text-gray-700 mb-1 block">Guardar como (Opcional)</label>
+                <label className="text-xs font-bold text-gray-700 mb-1 block">{t('save_as_optional')}</label>
                 <input
                   type="text"
                   value={locationName}
                   onChange={(e) => setLocationName(e.target.value)}
-                  placeholder="Ej. Casa, Trabajo, Oficina..."
+                  placeholder={t('save_as_placeholder')}
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-600 focus:border-transparent outline-none text-sm"
                 />
               </div>
@@ -327,14 +329,14 @@ const LocationSelector: React.FC<LocationSelectorProps> = ({ selectedLocation, s
                 onClick={() => setShowMapModal(false)}
                 className="flex-1 py-2.5 px-4 text-gray-600 font-medium bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
               >
-                Cancelar
+                {t('cancel')}
               </button>
               <button
                 onClick={handleSaveLocation}
                 className="flex-1 py-2.5 px-4 bg-purple-600 text-white font-bold rounded-xl hover:bg-purple-700 transition-colors flex items-center justify-center gap-2"
               >
                 <Save className="w-4 h-4" />
-                {locationName.trim() ? 'Guardar y Usar' : 'Usar Ubicación'}
+                {locationName.trim() ? t('save_and_use') : t('use_location')}
               </button>
             </div>
           </div>

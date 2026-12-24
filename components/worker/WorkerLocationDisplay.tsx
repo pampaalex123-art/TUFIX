@@ -11,7 +11,7 @@ interface WorkerLocationDisplayProps {
 
 // Approximate radius map using Leaflet
 // Shows a ~500m radius circle so worker knows the area but not the exact address
-const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates }) => {
+const ApproximateMap: React.FC<{ coordinates: Coordinates; t: (key: string) => string }> = ({ coordinates, t }) => {
   const [showMap, setShowMap] = useState(false);
   const mapDivRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -95,8 +95,8 @@ const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates })
         <div className="w-10 h-10 bg-purple-100 rounded-full flex items-center justify-center group-hover:bg-purple-200 transition">
           <Eye className="w-5 h-5 text-purple-600" />
         </div>
-        <p className="text-sm font-bold text-purple-700">Ver zona aproximada</p>
-        <p className="text-xs text-purple-400">Radio ~600m — dirección exacta al aceptar</p>
+        <p className="text-sm font-bold text-purple-700">{t('view_approx_area')}</p>
+        <p className="text-xs text-purple-400">{t('approx_area_radius_hint')}</p>
       </button>
     );
   }
@@ -107,10 +107,10 @@ const ApproximateMap: React.FC<{ coordinates: Coordinates }> = ({ coordinates })
         <div ref={mapDivRef} style={{ width: '100%', height: '100%', zIndex: 1 }} />
         {/* Privacy banner */}
         <div className="absolute top-2 left-2 right-2 bg-white/90 backdrop-blur-sm rounded-lg px-3 py-1.5 text-center z-[1000] border border-slate-200 shadow-sm">
-          <p className="text-xs font-bold text-gray-700">📍 Zona aproximada — ~600m de radio</p>
+          <p className="text-xs font-bold text-gray-700">{t('approx_area_banner')}</p>
         </div>
       </div>
-      <p className="text-xs text-gray-400 text-center">La dirección exacta se revelará una vez que aceptes el trabajo</p>
+      <p className="text-xs text-gray-400 text-center">{t('exact_address_after_accept')}</p>
     </div>
   );
 };
@@ -127,10 +127,10 @@ const WorkerLocationDisplay: React.FC<WorkerLocationDisplayProps> = ({ address, 
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-2">
           <MapPin className="w-4 h-4 text-amber-600 flex-shrink-0" />
           <p className="text-xs text-amber-700 font-medium">
-            Dirección exacta disponible después de que el cliente pague
+            {t('exact_address_after_payment')}
           </p>
         </div>
-        {coordinates && <ApproximateMap coordinates={coordinates} />}
+        {coordinates && <ApproximateMap coordinates={coordinates} t={t} />}
       </div>
     );
   }
@@ -143,9 +143,9 @@ const WorkerLocationDisplay: React.FC<WorkerLocationDisplayProps> = ({ address, 
           <MapPin className="w-4 h-4 text-green-600" />
         </div>
         <div>
-          <p className="text-xs font-bold text-green-600 uppercase tracking-wider mb-1">Dirección del trabajo</p>
+          <p className="text-xs font-bold text-green-600 uppercase tracking-wider mb-1">{t('job_address_label')}</p>
           <p className="text-sm font-bold text-gray-900">{baseAddress || t('no_location_provided')}</p>
-          {notes && <p className="text-xs text-gray-500 mt-1">Notas: {notes}</p>}
+          {notes && <p className="text-xs text-gray-500 mt-1">{t('location_notes_label')} {notes}</p>}
         </div>
       </div>
       {/* Link to open in maps app */}
@@ -169,7 +169,7 @@ const WorkerLocationDisplay: React.FC<WorkerLocationDisplayProps> = ({ address, 
             className="flex items-center gap-2 text-xs font-bold text-green-700 hover:text-green-900 mt-2 bg-green-100 px-3 py-2 rounded-lg w-fit"
           >
             <MapPin className="w-3 h-3" />
-            Abrir en Mapa
+            {t('open_in_maps')}
           </button>
         );
       })()}

@@ -49,7 +49,7 @@ const LocationDisplay: React.FC<LocationDisplayProps> = ({ address, coordinates,
             className="flex items-center gap-1.5 text-xs font-bold text-purple-600 hover:text-purple-800 ml-11"
           >
             <MapPin className="w-3 h-3" />
-            Abrir en Mapa
+            {t('open_in_maps')}
           </button>
         );
       })()}

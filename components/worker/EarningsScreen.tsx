@@ -51,7 +51,7 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
       if (timePeriod === 'Weekly') {
         if (now.getTime() - jobDate.getTime() > 90 * 24 * 60 * 60 * 1000) return; // Only show last ~3 months for weekly
         const startOfWeek = getStartOfWeek(jobDate);
-        key = `W/o ${startOfWeek.toLocaleDateString(language, { month: 'short', day: 'numeric' })}`;
+        key = `${startOfWeek.getFullYear()}-${String(startOfWeek.getMonth() + 1).padStart(2, '0')}-${String(startOfWeek.getDate()).padStart(2, '0')}`;
       } else if (timePeriod === 'Monthly') {
          if (now.getFullYear() !== jobDate.getFullYear()) return; // Only current year for monthly
         key = jobDate.toLocaleString(language, { month: 'short' });
@@ -65,7 +65,13 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
       data[key] += job.finalPrice!;
     });
     
-    let processedData = Object.entries(data).map(([label, value]) => ({ label, value }));
+    let processedData = Object.entries(data).map(([label, value]) => ({
+      label: timePeriod === 'Weekly'
+        ? t('earnings_week_of', { date: new Date(`${label}T12:00:00`).toLocaleDateString(language, { month: 'short', day: 'numeric' }) })
+        : label,
+      value,
+      sortKey: label,
+    }));
 
     // Sort data chronologically
     if (timePeriod === 'Monthly') {
@@ -74,14 +80,14 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
         const currentOrder = language === 'es' ? esMonthOrder : monthOrder;
         processedData.sort((a,b) => currentOrder.indexOf(a.label.replace('.','')) - currentOrder.indexOf(b.label.replace('.','')));
     } else if (timePeriod === 'Weekly') {
-        processedData.sort((a,b) => new Date(a.label.replace('W/o ', '')).getTime() - new Date(b.label.replace('W/o ', '')).getTime());
+        processedData.sort((a,b) => a.sortKey.localeCompare(b.sortKey));
     } else {
         processedData.sort((a, b) => parseInt(a.label) - parseInt(b.label));
     }
 
-    return processedData;
+    return processedData.map(({ label, value }) => ({ label, value }));
 
-  }, [completedJobs, timePeriod, language]);
+  }, [completedJobs, timePeriod, language, t]);
 
   // Performance calculations
   const workerJobs = useMemo(() => jobRequests.filter(j => j.workerId === worker.id), [jobRequests, worker.id]);
@@ -291,8 +297,8 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
           <div className="flex items-center gap-2.5">
             <span className="text-2xl">📈</span>
             <div className="text-left">
-              <h2 className="text-xl font-bold text-black">Panel de Rendimiento (Estadísticas Detalladas)</h2>
-              <p className="text-xs text-slate-400">Análisis detallado de facturación, comisiones, tasas y recurrencia de trabajos</p>
+              <h2 className="text-xl font-bold text-black">{t('earnings_performance_title')}</h2>
+              <p className="text-xs text-slate-400">{t('earnings_performance_subtitle')}</p>
             </div>
           </div>
           <svg
@@ -315,10 +321,10 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
               {/* Card 1: Monthly/Total Earnings */}
               <div className="bg-gradient-to-br from-purple-50/40 to-indigo-50/40 border border-purple-100 rounded-xl p-5 relative overflow-hidden group">
                 <div className="absolute -right-3 -top-3 text-purple-200/50 text-6xl select-none group-hover:scale-110 transition-transform">💰</div>
-                <p className="text-xs font-bold text-purple-600 uppercase tracking-wider">Ganancias del Mes</p>
+                <p className="text-xs font-bold text-purple-600 uppercase tracking-wider">{t('earnings_month')}</p>
                 <p className="text-2xl font-black text-slate-900 mt-2">{formatCurrency(performanceStats.monthEarnings, currency)}</p>
                 <div className="flex items-center justify-between mt-3 pt-3 border-t border-purple-100/50 text-[11px] text-slate-500">
-                  <span>Total Acumulado:</span>
+                  <span>{t('earnings_total_accumulated')}</span>
                   <span className="font-semibold text-slate-700">{formatCurrency(performanceStats.totalEarnings, currency)}</span>
                 </div>
               </div>
@@ -326,10 +332,10 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
               {/* Card 2: Completion Rate */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between group">
                 <div className="flex-grow min-w-0">
-                  <p className="text-xs font-bold text-green-600 uppercase tracking-wider">Tasa de Completado</p>
+                  <p className="text-xs font-bold text-green-600 uppercase tracking-wider">{t('earnings_completion_rate')}</p>
                   <p className="text-2xl font-black text-slate-900 mt-2">{performanceStats.completionRate}%</p>
                   <p className="text-[11px] text-slate-500 mt-2">
-                    {performanceStats.completedCount} {performanceStats.completedCount === 1 ? 'trabajo realizado' : 'trabajos realizados'}
+                    {performanceStats.completedCount} {performanceStats.completedCount === 1 ? t('earnings_job_done_one') : t('earnings_jobs_done_many')}
                   </p>
                 </div>
                 <div className="flex-shrink-0 ml-3">
@@ -343,10 +349,10 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
               {/* Card 3: Cancellation Rate */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 flex items-center justify-between group">
                 <div className="flex-grow min-w-0">
-                  <p className="text-xs font-bold text-red-600 uppercase tracking-wider">Tasa de Cancelación</p>
+                  <p className="text-xs font-bold text-red-600 uppercase tracking-wider">{t('earnings_cancellation_rate')}</p>
                   <p className="text-2xl font-black text-slate-900 mt-2">{performanceStats.cancellationRate}%</p>
                   <p className="text-[11px] text-slate-500 mt-2">
-                    {performanceStats.cancelledCount} {performanceStats.cancelledCount === 1 ? 'servicio cancelado' : 'servicios cancelados'}
+                    {performanceStats.cancelledCount} {performanceStats.cancelledCount === 1 ? t('earnings_service_cancelled_one') : t('earnings_services_cancelled_many')}
                   </p>
                 </div>
                 <div className="flex-shrink-0 ml-3">
@@ -359,20 +365,20 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
 
               {/* Card 4: Zonas Populares */}
               <div className="bg-white border border-slate-200 rounded-xl p-5 group">
-                <p className="text-xs font-bold text-blue-600 uppercase tracking-wider mb-2">Zonas Populares</p>
+                <p className="text-xs font-bold text-blue-600 uppercase tracking-wider mb-2">{t('earnings_popular_areas')}</p>
                 {topNeighborhoods.length > 0 ? (
                   <div className="space-y-1.5 mt-2">
                     {topNeighborhoods.map(([neighborhood, count], idx) => (
                       <div key={neighborhood} className="flex justify-between items-center text-xs text-slate-700">
                         <span className="truncate font-semibold max-w-[120px]">{idx + 1}. {neighborhood}</span>
                         <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-1.5 py-0.5 rounded-full font-sans">
-                          {count} {count === 1 ? 'servicio' : 'servicios'}
+                          {count} {count === 1 ? t('earnings_service_one') : t('earnings_services_many')}
                         </span>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-400 mt-4 italic">Sin información de zonas aún</p>
+                  <p className="text-xs text-slate-400 mt-4 italic">{t('earnings_no_area_data')}</p>
                 )}
               </div>
             </div>
@@ -380,13 +386,13 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
             {/* SVG Income Trend Chart block (6 months) */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4 border-t border-slate-100">
               <div className="lg:col-span-1 space-y-3">
-                <h3 className="text-lg font-bold text-black">Tendencia de Ingresos</h3>
+                <h3 className="text-lg font-bold text-black">{t('earnings_income_trend')}</h3>
                 <p className="text-sm text-slate-500 leading-relaxed">
-                  Gráfico de facturación mensual de los últimos 6 meses. Registra los importes de facturación de trabajos confirmados y pagados.
+                  {t('earnings_income_trend_body')}
                 </p>
                 <div className="bg-slate-50 border border-slate-200/60 rounded-lg p-3 text-xs text-slate-600 flex items-center gap-2">
                   <span className="text-purple-600 text-base">📊</span>
-                  <span>Promedio de Facturación por Trabajo: <strong className="text-black">{formatCurrency(performanceStats.avgJobValue, currency)}</strong></span>
+                  <span>{t('earnings_avg_billing')} <strong className="text-black">{formatCurrency(performanceStats.avgJobValue, currency)}</strong></span>
                 </div>
               </div>
 

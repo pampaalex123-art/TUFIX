@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Worker } from '../../types';
 import { useToast } from '../common/Toast';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
+import { useTranslations } from '../shared/LoginScreen';
 
 interface MercadoPagoConnectProps {
   worker: Worker;
@@ -17,6 +18,7 @@ const MPLogo = ({ size = 32 }: { size?: number }) => (
 
 const MercadoPagoConnect: React.FC<MercadoPagoConnectProps> = ({ worker }) => {
   const { showToast } = useToast();
+  const { t } = useTranslations();
   const [loading, setLoading] = useState(false);
   const [connected, setConnected] = useState(false);
 
@@ -30,7 +32,7 @@ const MercadoPagoConnect: React.FC<MercadoPagoConnectProps> = ({ worker }) => {
       window.history.replaceState({}, '', window.location.pathname);
     }
     if (params.get('mp_error')) {
-      showToast('Error al conectar Mercado Pago. Por favor intenta de nuevo.', 'error');
+      showToast(t('mp_connect_error_retry'), 'error');
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, [worker]);
@@ -59,7 +61,7 @@ const MercadoPagoConnect: React.FC<MercadoPagoConnectProps> = ({ worker }) => {
       }
     } catch (error) {
       console.error('OAuth error:', error);
-      showToast('Error al conectar Mercado Pago.', 'error');
+      showToast(t('mp_connect_error'), 'error');
       setLoading(false);
     }
   };
@@ -73,8 +75,8 @@ const MercadoPagoConnect: React.FC<MercadoPagoConnectProps> = ({ worker }) => {
           </svg>
         </div>
         <div className="flex-1">
-          <p className="text-sm font-bold text-green-800">Mercado Pago Conectado ✓</p>
-          <p className="text-xs text-green-600">Recibirás el 90% de cada pago automáticamente</p>
+          <p className="text-sm font-bold text-green-800">{t('mp_connected_title')}</p>
+          <p className="text-xs text-green-600">{t('mp_connected_body')}</p>
         </div>
         <MPLogo size={32} />
       </div>
@@ -86,14 +88,14 @@ const MercadoPagoConnect: React.FC<MercadoPagoConnectProps> = ({ worker }) => {
       <div className="flex items-center gap-3">
         <MPLogo size={40} />
         <div>
-          <p className="text-sm font-bold text-blue-900">Conecta tu Mercado Pago</p>
-          <p className="text-xs text-blue-600">Necesario para recibir pagos de tus trabajos</p>
+          <p className="text-sm font-bold text-blue-900">{t('mp_connect_title')}</p>
+          <p className="text-xs text-blue-600">{t('mp_connect_body')}</p>
         </div>
       </div>
       <ul className="text-xs text-blue-700 space-y-1 pl-1">
-        <li>✓ Recibes el <strong>90%</strong> de cada pago automáticamente</li>
-        <li>✓ Los fondos se liberan cuando ambas partes confirman</li>
-        <li>✓ Conexión segura — TUFIX nunca ve tu contraseña</li>
+        <li>✓ {t('mp_benefit_percent')}</li>
+        <li>✓ {t('mp_benefit_release')}</li>
+        <li>✓ {t('mp_benefit_secure')}</li>
       </ul>
       <button
         type="button"
@@ -106,7 +108,7 @@ const MercadoPagoConnect: React.FC<MercadoPagoConnectProps> = ({ worker }) => {
         ) : (
           <>
             <MPLogo size={20} />
-            Conectar Mercado Pago
+            {t('mp_connect_button')}
           </>
         )}
       </button>
