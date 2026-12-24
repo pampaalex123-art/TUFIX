@@ -158,11 +158,11 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
       {/* Address display */}
       <div className="w-full p-3 bg-slate-100 border border-transparent rounded-lg text-sm text-slate-900 min-h-[44px]">
         {loadingAddress ? (
-          <span className="text-slate-400 italic">Obteniendo dirección...</span>
+          <span className="text-slate-400 italic">{t('getting address')}</span>
         ) : address ? (
           <span>{address}</span>
         ) : (
-          <span className="text-slate-400 italic">Tocá el mapa para seleccionar tu ubicación</span>
+          <span className="text-slate-400 italic">{t('map tap select')}</span>
         )}
       </div>
 
@@ -181,14 +181,14 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
           <div className="absolute inset-0 flex items-center justify-center bg-slate-100 z-10">
             <div className="flex flex-col items-center gap-2">
               <div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-              <p className="text-xs text-slate-400">Cargando mapa...</p>
+              <p className="text-xs text-slate-400">{t('loading_map')}</p>
             </div>
           </div>
         )}
         <div ref={mapDivRef} style={{ width: '100%', height: '100%' }} />
       </div>
 
-      <p className="text-xs text-slate-400 italic">Tocá en el mapa para seleccionar la ubicación exacta del trabajo</p>
+      <p className="text-xs text-slate-400 italic">{t('map tap hint')}</p>
     </div>
   );
 };

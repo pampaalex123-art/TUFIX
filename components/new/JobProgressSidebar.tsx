@@ -1,5 +1,6 @@
 import React from 'react';
 import { JobRequest, Invoice } from '../../types';
+import { appLocale } from '../../utils/time';
 
 interface JobProgressSidebarProps {
   job: JobRequest;
@@ -37,7 +38,7 @@ const Step: React.FC<{ title: string; status: 'complete' | 'current' | 'upcoming
     };
 
     return (
-        <li className={`relative ${!isLast ? 'pb-8' : ''}`}>
+        <li className={`relative ${!isLast ? 'pb-4 sm:pb-8' : ''}`}>
             {!isLast && <div className="absolute top-2 left-2 -ml-px mt-0.5 h-full w-0.5 bg-slate-300" />}
             <div className="relative flex items-start space-x-3">
                 <div>
@@ -47,7 +48,7 @@ const Step: React.FC<{ title: string; status: 'complete' | 'current' | 'upcoming
                 </div>
                 <div className="min-w-0 flex-1 -mt-1">
                     <p className={`text-sm ${getTextColor()}`}>{title}</p>
-                    {timestamp && <p className="text-xs text-black mt-0.5">{new Date(timestamp).toLocaleString()}</p>}
+                    {timestamp && <p className="text-xs text-black mt-0.5">{new Date(timestamp).toLocaleString(appLocale())}</p>}
                 </div>
             </div>
         </li>
@@ -70,8 +71,8 @@ const JobProgressSidebar: React.FC<JobProgressSidebarProps> = ({ job, invoice, t
   }
 
   return (
-    <div className="p-4 bg-slate-50 rounded-xl border">
-      <h3 className="font-bold text-lg mb-4 text-black">{t('job progress')}</h3>
+    <div className="p-3 sm:p-4 bg-slate-50 rounded-xl border">
+      <h3 className="font-bold text-base sm:text-lg mb-3 sm:mb-4 text-black">{t('job progress')}</h3>
       <nav aria-label="Progress">
         <ol>
           {steps.map((step, stepIdx) => {

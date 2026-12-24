@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Worker, ServiceCategory, DayOfWeek, JobRequest } from '../../types';
 import { SUPER_CATEGORIES, SERVICE_CATEGORIES, formatCurrency, JOB_TYPE_OPTIONS } from '../../constants';
+import { toLocalDateString } from '../../utils/time';
 import StarRating from '../common/StarRating';
 
 interface UserDashboardProps {
@@ -106,6 +107,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
     
     const resetFilters = () => setFilters(initialFilters);
     const activeFilterCount = Object.entries(filters).filter(([key, value]) => {
+        if (key === 'searchTerm') return false;
         if (key === 'rating' && Number(value) > 0) return true;
         if (key === 'specialties' && Array.isArray(value) && value.length > 0) return true;
         if (typeof value === 'string' && value.trim() !== '') return true;
@@ -115,7 +117,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
 
     const filteredWorkers = useMemo(() => {
         const checkAvailability = (worker: Worker, date: Date) => {
-            const dateString = date.toISOString().split('T')[0];
+            const dateString = toLocalDateString(date);
             const dayOfWeek = DAYS_OF_WEEK[date.getDay()];
             if (worker.availabilityOverrides && worker.availabilityOverrides[dateString] !== undefined) {
                 return worker.availabilityOverrides[dateString] !== null;
@@ -279,7 +281,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
                 )}
             </div>
 
-            <div className="relative mb-6">
+            <div className="mb-6">
                 <button onClick={() => setShowFilters(!showFilters)} className="flex items-center space-x-2 bg-white rounded-lg shadow-sm px-4 py-2 font-semibold text-black">
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
                     <span>{t('filters')}</span>
@@ -287,7 +289,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
                 </button>
 
                 {showFilters && (
-                    <div className="absolute top-full left-0 mt-2 w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-2xl p-4 z-20">
+                    <div className="mt-2 w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-sm p-4">
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-sm text-black">
                             <div><label className="font-semibold block mb-1 text-black">{t('region')}</label><select value={filters.region} onChange={e => handleFilterChange('region', e.target.value)} className="w-full p-2 border rounded-md"><option value="">{t('all regions')}</option>{uniqueRegions.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
                             <div><label className="font-semibold block mb-1 text-black">{t('date available')}</label><input type="date" value={filters.date} onChange={e => handleFilterChange('date', e.target.value)} className="w-full p-2 border rounded-md" /></div>

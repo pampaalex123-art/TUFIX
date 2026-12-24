@@ -384,8 +384,8 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                     <textarea name="bio" id="bio" rows={4} value={formData.bio} onChange={handleChange} className={inputStyles}></textarea>
                 </div>
                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-slate-600 mb-1">Área de Servicio</label>
-                    <p className="text-xs text-slate-400 mb-3">Seleccioná tu país, luego la ciudad y los barrios donde ofrecés tus servicios.</p>
+                    <label className="block text-sm font-medium text-slate-600 mb-1">{t('service area')}</label>
+                    <p className="text-xs text-slate-400 mb-3">{t('service area hint')}</p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
                       <select
                         value={selectedCountry}
@@ -409,7 +409,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                         disabled={!selectedCountry}
                         className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 disabled:opacity-50"
                       >
-                        <option value="">🏙️ Seleccionar ciudad</option>
+                        <option value="">{t('select city')}</option>
                         {selectedCountry === 'argentina' && ['Buenos Aires','Córdoba','Rosario','Mendoza','La Plata','Tucumán','Mar del Plata','Salta','Santa Fe','San Juan','Corrientes','Posadas','Neuquén','Bahía Blanca','Paraná','San Luis','Río Cuarto','Quilmes','Lanús','Lomas de Zamora','Moreno','Tigre','San Isidro','La Matanza','Pilar','Berazategui'].map(c => <option key={c} value={c}>{c}</option>)}
                         {selectedCountry === 'bolivia' && ['La Paz','El Alto','Cochabamba','Santa Cruz de la Sierra','Oruro','Potosí','Sucre','Tarija','Trinidad','Cobija','Sacaba','Montero','Quillacollo','Riberalta','Yacuiba','Warnes','Colcapirhua','Viacha','Camiri','Villazón','Bermejo','Guayaramerín','Tiquipaya','Punata','Huanuni'].map(c => <option key={c} value={c}>{c}</option>)}
                       </select>

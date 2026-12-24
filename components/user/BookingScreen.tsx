@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Worker, User, DayOfWeek, JobRequest, Coordinates } from '../../types';
-import { formatTime12hr, generateTimeSlots } from '../../utils/time';
+import { appLocale, formatTime12hr, generateTimeSlots, toLocalDateString } from '../../utils/time';
+import { formatCurrency } from '../../constants';
 import LocationPicker from '../shared/LocationPicker';
 import { useDialog } from '../common/Dialog';
 
@@ -14,18 +15,21 @@ interface BookingScreenProps {
 }
 
 const DAYS_OF_WEEK: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const DAY_ABBREVIATIONS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const isSameDay = (d1: Date, d2: Date | null) => {
     if (!d2) return false;
     return d1.getFullYear() === d2.getFullYear() && d1.getMonth() === d2.getMonth() && d1.getDate() === d2.getDate();
 };
 
-const formatDateForInput = (date: Date): string => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+const formatDateForInput = (date: Date): string => toLocalDateString(date);
+
+const getDayAvailability = (worker: Worker, date: Date): { start: string; end: string } | null => {
+    const dateString = formatDateForInput(date);
+    const dayOfWeek = DAYS_OF_WEEK[date.getDay()];
+    if (worker.availabilityOverrides && worker.availabilityOverrides[dateString] !== undefined) {
+      return worker.availabilityOverrides[dateString];
+    }
+    return worker.availability?.[dayOfWeek] ?? null;
 };
 
 
@@ -42,13 +46,7 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
     if (!selectedDate) return [];
 
     const dateString = formatDateForInput(selectedDate);
-    const dayOfWeek = DAYS_OF_WEEK[selectedDate.getDay()];
-    
-    let dayAvailability: { start: string; end: string } | null = worker.availability[dayOfWeek];
-
-    if (worker.availabilityOverrides && worker.availabilityOverrides[dateString] !== undefined) {
-      dayAvailability = worker.availabilityOverrides[dateString];
-    }
+    const dayAvailability = getDayAvailability(worker, selectedDate);
 
     if (dayAvailability) {
       const allPossibleSlots = generateTimeSlots(dayAvailability.start, dayAvailability.end);
@@ -120,6 +118,11 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
       <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-lg p-5 sm:p-8 space-y-6">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-black">{t('book service with', {name: worker.name})}</h1>
+          <p className="mt-2 text-lg font-semibold text-black">
+            {worker.avgJobCost ? formatCurrency(worker.avgJobCost.amount, worker.avgJobCost.currency) : t('price not available')}
+            <span className="text-sm font-normal"> {t('job avg')}</span>
+            {worker.avgJobCost?.currency ? <span className="text-sm font-normal"> · {worker.avgJobCost.currency}</span> : null}
+          </p>
         </div>
 
         <div className="border-t border-slate-200 pt-6 grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
@@ -129,17 +132,18 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
                  <div className="p-3 sm:p-4 border rounded-lg border-slate-200">
                     <div className="flex items-center justify-between mb-4">
                         <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() - 1)))} className="p-2 rounded-full hover:bg-slate-100">&lt;</button>
-                        <h3 className="font-semibold text-sm sm:text-base text-black">{calendarDate.toLocaleString('default', { month: 'long', year: 'numeric' })}</h3>
+                        <h3 className="font-semibold text-sm sm:text-base text-black">{calendarDate.toLocaleString(appLocale(), { month: 'long', year: 'numeric' })}</h3>
                         <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() + 1)))} className="p-2 rounded-full hover:bg-slate-100">&gt;</button>
                     </div>
-                    <div className="grid grid-cols-7 gap-1 text-center text-[10px] sm:text-sm mb-2 font-bold text-black">{DAY_ABBREVIATIONS.map(day => <div key={day}>{day}</div>)}</div>
+                    <div className="grid grid-cols-7 gap-1 text-center text-[10px] sm:text-sm mb-2 font-bold text-black">{[t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')].map(day => <div key={day}>{day}</div>)}</div>
                     <div className="grid grid-cols-7 gap-1">
                         {calendarGrid.map(({ date, isCurrentMonth }, index) => {
                              const isPast = isDateInPast(date);
+                             const isUnavailable = !getDayAvailability(worker, date);
                              const isSelected = isSameDay(date, selectedDate);
-                             const isDisabled = !isCurrentMonth || isPast;
+                             const isDisabled = !isCurrentMonth || isPast || isUnavailable;
                              let dayClasses = "w-8 h-8 sm:w-10 sm:h-10 mx-auto flex items-center justify-center rounded-lg text-xs sm:text-sm transition-colors ";
-                             if (isDisabled) dayClasses += "text-slate-300 cursor-not-allowed";
+                             if (isDisabled) dayClasses += "text-slate-300 cursor-not-allowed line-through";
                              else {
                                  dayClasses += "cursor-pointer ";
                                  if (isSelected) dayClasses += "bg-purple-600 text-white font-bold";

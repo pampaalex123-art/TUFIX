@@ -6,7 +6,7 @@ interface NotificationsScreenProps {
   notifications: AppNotification[];
   onNotificationClick: (notification: AppNotification) => void;
   onMarkAllAsRead: () => void;
-  t: (key: string) => string;
+  t: (key: string, replacements?: Record<string, string | number>) => string;
 }
 
 const NotificationIcon: React.FC<{ type: AppNotification['type'] }> = ({ type }) => {
@@ -116,7 +116,7 @@ const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ notifications
                   onClick={() => setVisibleCount(v => v + 5)}
                   className="text-sm font-semibold text-purple-600 hover:text-purple-800 hover:underline"
                 >
-                  Cargar más notificaciones ({sorted.length - visibleCount} restantes)
+                  {t('load more notifications', { count: sorted.length - visibleCount })}
                 </button>
               </div>
             )}

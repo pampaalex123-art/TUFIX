@@ -202,18 +202,18 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
 
           {/* Location — simple text field, no map */}
           <div>
-            <label className="block text-sm font-bold text-gray-700 mb-1">📍 Ubicación del trabajo</label>
+            <label className="block text-sm font-bold text-gray-700 mb-1">📍 {t('job location label')}</label>
             <div className="relative">
               <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <input
                 type="text"
                 value={locationText}
                 onChange={(e) => setLocationText(e.target.value)}
-                placeholder="Ej: Av. Corrientes 1234, Buenos Aires"
+                placeholder={t('job location placeholder')}
                 className="w-full pl-9 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-purple-500 focus:outline-none"
               />
             </div>
-            <p className="text-xs text-gray-400 mt-1">Dirección donde se realizará el trabajo</p>
+            <p className="text-xs text-gray-400 mt-1">{t('job location help')}</p>
           </div>
 
           {/* Stripe info banner */}

@@ -28,6 +28,10 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
   };
 
   useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') finish();
+    };
+    window.addEventListener('keydown', onKey);
     const goOffline = () => setOffline(true);
     const goOnline  = () => setOffline(false);
     window.addEventListener('offline', goOffline);
@@ -64,6 +68,7 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
     return () => {
       clearTimeout(hardFallback);
       clearTimeout(quickFallback);
+      window.removeEventListener('keydown', onKey);
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online',  goOnline);
     };
@@ -80,6 +85,34 @@ const VideoSplash: React.FC<VideoSplashProps> = ({ onComplete }) => {
       alignItems: 'center',
       justifyContent: 'center',
     }}>
+      <button
+        type="button"
+        onClick={finish}
+        style={{
+          position: 'absolute',
+          top: 16,
+          right: 16,
+          zIndex: 30,
+          backgroundColor: 'rgba(15, 23, 42, 0.75)',
+          color: '#ffffff',
+          border: 'none',
+          borderRadius: 999,
+          padding: '8px 14px',
+          fontSize: 13,
+          fontWeight: 700,
+          cursor: 'pointer',
+        }}
+      >
+        {(() => {
+          try {
+            const raw = localStorage.getItem('language');
+            return raw && JSON.parse(raw) === 'en' ? 'Skip' : 'Saltar';
+          } catch {
+            return 'Saltar';
+          }
+        })()}
+      </button>
+
       {/* Only show offline banner when device truly has no internet */}
       {offline && (
         <div style={{

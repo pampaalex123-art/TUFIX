@@ -4,6 +4,9 @@ import { db } from '../../firebase';
 import { User, UserType, Worker } from '../../types';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 import {
+  AGENT_ACK,
+  HUMAN_ACK,
+  RESOLVED_TEXT,
   threadForDisplay,
   ticketFromData,
   type HumanThreadMessage,
@@ -11,6 +14,13 @@ import {
   type SupportStatus,
   type SupportTicket,
 } from '../../utils/supportTicket';
+
+function localizeSupportText(text: string, t: (key: string) => string): string {
+  if (text === AGENT_ACK) return t('support agent ack');
+  if (text === HUMAN_ACK) return t('support human ack');
+  if (text === RESOLVED_TEXT) return t('support resolved text');
+  return text;
+}
 
 interface AiSupportBubbleProps {
   t: (key: string) => string;
@@ -71,7 +81,10 @@ const AiSupportBubble: React.FC<AiSupportBubbleProps> = ({
     event?.preventDefault();
     const input = userInput.trim();
     if (!input || isLoading) return;
-    if (!currentUser) return;
+    if (!currentUser) {
+      setNotice(t('support sign in to send'));
+      return;
+    }
 
     const optimistic: SupportMessage = {
       id: `pending-${Date.now()}`,
@@ -169,7 +182,7 @@ const AiSupportBubble: React.FC<AiSupportBubbleProps> = ({
                 </div>
               )}
               <div className={`max-w-[85%] p-2 rounded-lg ${message.role === 'user' ? 'bg-white/20 text-white' : 'bg-white/10 text-gray-200'}`}>
-                <MessageText text={message.text} />
+                <MessageText text={localizeSupportText(message.text, t)} />
               </div>
             </div>
           ))}
@@ -177,6 +190,13 @@ const AiSupportBubble: React.FC<AiSupportBubbleProps> = ({
             <div className="flex items-end gap-2 justify-start">
               <div className="max-w-[85%] p-2 rounded-lg bg-white/10 text-gray-200">
                 <MessageText text={notice} />
+              </div>
+            </div>
+          )}
+          {ticket?.needsHuman && (
+            <div className="flex items-end gap-2 justify-start">
+              <div className="max-w-[85%] p-2 rounded-lg bg-white/10 text-gray-200">
+                <MessageText text={t('support human fallback')} />
               </div>
             </div>
           )}

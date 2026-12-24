@@ -535,7 +535,7 @@ const AppAnalyticsDashboard: React.FC<Props> = ({ users: _u, workers: _w, allJob
                 {view==='overview' && (<>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                         <KpiCard icon="👤" label="Total Usuarios" value={fmt(users.length)} sub="Clientes registrados" trend={growthPct.users} color="#6366f1" />
-                        <KpiCard icon="🔧" label="Total Trabajadores" value={fmt(workers.length)} sub="Proveedores registrados" trend={growthPct.workers} color="#f59e0b" />
+                        <KpiCard icon="🔧" label="Total Trabajadores" value={fmt(workers.length)} sub={`${workers.filter(w => w.verificationStatus === 'approved').length} verificados · ${workers.filter(w => w.verificationStatus !== 'approved').length} sin verificar`} trend={growthPct.workers} color="#f59e0b" />
                         <KpiCard icon="📋" label="Total Trabajos" value={fmt(jobStats.total)} sub={`${jobStats.completionRate.toFixed(0)}% completados`} trend={growthPct.jobs} color="#10b981" />
                         <KpiCard icon="💰" label="Ingresos Plataforma" value={`$${fmt(Math.round(totalRevenue))}`} sub={LAUNCH_PROMO_WAIVE_PLATFORM_FEE ? 'Histórico real · trabajos nuevos al 0%' : 'Comisiones acumuladas'} color="#ef4444" />
                         <KpiCard icon="🟢" label="Usuarios Activos" value={fmt(activeData.activeU)} sub={`Últimos (${periodLabel})`} trend={activeData.trendU} color="#3b82f6" />
@@ -580,7 +580,7 @@ const AppAnalyticsDashboard: React.FC<Props> = ({ users: _u, workers: _w, allJob
                 {view==='users' && (<>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                         <KpiCard icon="👤" label="Total Usuarios" value={fmt(users.length)} color="#6366f1" trend={growthPct.users} />
-                        <KpiCard icon="🔧" label="Total Trabajadores" value={fmt(workers.length)} color="#f59e0b" trend={growthPct.workers} />
+                        <KpiCard icon="🔧" label="Total Trabajadores" value={fmt(workers.length)} sub={`${workers.filter(w => w.verificationStatus === 'approved').length} verificados · ${workers.filter(w => w.verificationStatus !== 'approved').length} sin verificar`} color="#f59e0b" trend={growthPct.workers} />
                         <KpiCard icon="🟢" label="Activos (periodo)" value={fmt(activeData.activeU+activeData.activeW)} sub={`${activeData.activeU} clientes · ${activeData.activeW} trabaj.`} color="#10b981" />
                         <KpiCard icon="🔐" label="Logins Recientes" value={fmt(loginData.reduce((a,d)=>a+d.value,0))} sub="En los últimos periodos" color="#3b82f6" />
                     </div>
