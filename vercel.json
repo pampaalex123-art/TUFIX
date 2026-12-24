@@ -5,6 +5,14 @@
       "destination": "/api/support?supportAction=reply"
     },
     {
+      "source": "/api/payments/escrow",
+      "destination": "/api/Stripe/create-session?paymentAction=escrow"
+    },
+    {
+      "source": "/api/mercadopago/webhook",
+      "destination": "/api/mercadopago/create-preference?mpAction=webhook"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

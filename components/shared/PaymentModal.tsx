@@ -5,7 +5,7 @@ import PlatformFeeLine from './PlatformFeeLine';
 import { QrCode, Check, ChevronRight, X, CreditCard, MapPin } from 'lucide-react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
-import { apiUrl } from '../../utils/api';
+import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 
 interface PaymentModalProps {
   invoice: Invoice;
@@ -80,14 +80,9 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
     try {
       const response = await fetch(apiUrl('/api/stripe/create-session'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authorizedJsonHeaders(),
         body: JSON.stringify({
-          amount: invoice.total,
-          currency: invoice.currency || 'usd',
           invoiceId: invoice.id,
-          jobId: invoice.jobId,
-          workerId: invoice.workerId,
-          description: `Pago de Servicio TUFIX - #${invoice.id.slice(-6)}`,
           customerEmail: auth.currentUser?.email || '',
         }),
       });
@@ -105,12 +100,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
     try {
       const response = await fetch(apiUrl('/api/mercadopago/create-preference'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authorizedJsonHeaders(),
         body: JSON.stringify({
-          items: [{ title: `Pago TUFIX #${invoice.id.slice(-6)}`, unit_price: invoice.total, quantity: 1, currency_id: invoice.currency || 'ARS' }],
-          payer: { email: auth.currentUser?.email || 'test@test.com' },
-          external_reference: invoice.jobId,
-          workerId: invoice.workerId
+          invoiceId: invoice.id,
+          payer: { email: auth.currentUser?.email || '' },
         }),
       });
       const responseText = await response.text();

@@ -732,7 +732,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
 
                 {activeTab === 'transactions' && (
                     <div className="p-4">
-                        <AdminTransactionsScreen transactions={transactions} users={users} workers={workers} t={t} />
+                        <AdminTransactionsScreen transactions={transactions} invoices={invoices} users={users} workers={workers} t={t} />
                     </div>
                 )}
                 
