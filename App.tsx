@@ -59,6 +59,7 @@ import { addWorkerToSpreadsheet, updateSpreadsheetVerificationStatus } from './s
 import { ToastProvider, useToast } from './components/common/Toast';
 import { DialogProvider, useDialog } from './components/common/Dialog';
 import { calculateInvoiceTotals } from './utils/platformFee';
+import { loginErrorKey } from './utils/authErrors';
 
 const DUMMY_USERS: User[] = [];
 
@@ -1162,10 +1163,10 @@ const AppInner: React.FC = () => {
         setUserType(workerSessionRole);
         return null;
       }
-    } catch (err: any) {
-      return err.message || 'An error occurred during login.';
+    } catch (err: unknown) {
+      return loginErrorKey(err);
     }
-    return 'An unexpected error occurred.';
+    return 'login failed';
   };
   
   const handleSignUp = async (type: UserType, formData: any): Promise<string | null> => {

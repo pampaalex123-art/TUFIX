@@ -32,6 +32,7 @@ import {
 } from '../lib/security/otp';
 import { decideNotification, jobSnapshotFromDoc } from '../lib/security/notifications';
 import { isAllowedOrigin } from '../lib/http';
+import { loginErrorKey } from '../utils/authErrors';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -474,6 +475,29 @@ async function checkNotifications() {
   const screen = source('components/worker/MercadoPagoConnect.tsx');
   assert(screen.includes('authorizedJsonHeaders'), 'Mercado Pago connect sends the ID token');
   assert(isAllowedOrigin('https://evil.example') === false, 'arbitrary origins stay blocked');
+
+  const login = source('components/shared/LoginScreen.tsx');
+  assert(login.includes('"incorrect email or password": "Incorrect email or password"'), 'EN login keeps a generic credential error');
+  assert(login.includes('"incorrect email or password": "Correo o contraseña incorrectos"'), 'ES login keeps a generic credential error');
+  assert(loginErrorKey({ code: 'auth/invalid-credential' }) === 'incorrect email or password', 'invalid-credential stays generic');
+  assert(loginErrorKey({ code: 'auth/wrong-password' }) === 'incorrect email or password', 'wrong-password stays generic');
+  assert(loginErrorKey({ code: 'auth/user-not-found' }) === 'incorrect email or password', 'user-not-found stays generic');
+  assert(loginErrorKey({ code: 'auth/invalid-email' }) === 'invalid email address', 'invalid email is mapped');
+  assert(loginErrorKey({ code: 'auth/too-many-requests' }) === 'too many login attempts', 'rate-limited login is mapped');
+  assert(loginErrorKey({ code: 'auth/user-disabled' }) === 'account disabled', 'disabled accounts are mapped');
+  assert(loginErrorKey({ code: 'auth/network-request-failed' }) === 'network login error', 'network login failures are mapped');
+  assert(source('App.tsx').includes('loginErrorKey'), 'login handler maps Firebase auth codes');
+
+  const vercel = source('vercel.json');
+  assert(vercel.includes('/api/support/reply'), 'support reply rewrite is preserved');
+  assert(vercel.includes('/api/payments/escrow'), 'escrow rewrite is preserved');
+  assert(vercel.includes('/api/mercadopago/webhook'), 'mercado pago webhook rewrite is preserved');
+  assert(vercel.includes('"destination": "/index.html"'), 'SPA fallback rewrite is preserved');
+  assert(vercel.includes('X-Content-Type-Options') && vercel.includes('nosniff'), 'nosniff header is set');
+  assert(vercel.includes('Referrer-Policy') && vercel.includes('strict-origin-when-cross-origin'), 'referrer policy is set');
+  assert(vercel.includes('X-Frame-Options') && vercel.includes('SAMEORIGIN'), 'framing is limited to the same origin');
+  assert(vercel.includes('camera=(self)') && vercel.includes('microphone=(self)') && vercel.includes('geolocation=(self)') && vercel.includes('payment=(self)'), 'camera, mic, geo, and payment stay allowed for self');
+  assert(!vercel.includes('Content-Security-Policy'), 'a blocking CSP is not enabled yet');
 }
 
 async function main() {
