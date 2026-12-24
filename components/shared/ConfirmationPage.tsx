@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle, XCircle, Clock, ArrowLeft } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useTranslations } from './LoginScreen';
 
 interface ConfirmationPageProps {
   onBack: () => void;
 }
 
 const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ onBack }) => {
+  const { t } = useTranslations();
   const [status, setStatus] = useState<string | null>(null);
   const [itemId, setItemId] = useState<string | null>(null);
 
@@ -22,32 +24,32 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ onBack }) => {
         return (
           <div className="text-center">
             <CheckCircle className="w-20 h-20 text-green-500 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">¡Pago Exitoso!</h1>
-            <p className="text-gray-600 mb-6">Tu pedido ha sido confirmado. El trabajador ha sido notificado.</p>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('payment_success_title')}</h1>
+            <p className="text-gray-600 mb-6">{t('payment_success_body')}</p>
           </div>
         );
       case 'failure':
         return (
           <div className="text-center">
             <XCircle className="w-20 h-20 text-red-500 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">Pago Fallido</h1>
-            <p className="text-gray-600 mb-6">Hubo un problema al procesar tu pago. Por favor, intenta de nuevo.</p>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('payment_failure_title')}</h1>
+            <p className="text-gray-600 mb-6">{t('payment_failure_body')}</p>
           </div>
         );
       case 'pending':
         return (
           <div className="text-center">
             <Clock className="w-20 h-20 text-yellow-500 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">Pago Pendiente</h1>
-            <p className="text-gray-600 mb-6">Tu pago está siendo procesado. Te notificaremos cuando se complete.</p>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('payment_pending_title')}</h1>
+            <p className="text-gray-600 mb-6">{t('payment_pending_body')}</p>
           </div>
         );
       default:
         return (
           <div className="text-center">
             <Clock className="w-20 h-20 text-blue-500 mx-auto mb-4" />
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">Verificando Estado</h1>
-            <p className="text-gray-600 mb-6">Estamos verificando el estado de tu transacción...</p>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">{t('payment_verifying_title')}</h1>
+            <p className="text-gray-600 mb-6">{t('payment_verifying_body')}</p>
           </div>
         );
     }
@@ -67,7 +69,7 @@ const ConfirmationPage: React.FC<ConfirmationPageProps> = ({ onBack }) => {
           className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-gray-100 text-gray-700 rounded-xl hover:bg-gray-200 transition-colors font-medium"
         >
           <ArrowLeft className="w-4 h-4" />
-          Volver al Inicio
+          {t('back to home')}
         </button>
       </motion.div>
     </div>

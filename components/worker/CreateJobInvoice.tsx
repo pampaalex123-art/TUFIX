@@ -125,7 +125,7 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
         </div>
         
         <div className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50">
-          <p className="text-sm font-bold text-slate-700">💳 Tipo de Pago</p>
+          <p className="text-sm font-bold text-slate-700">💳 {t('payment_type_label')}</p>
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -133,8 +133,8 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
               className={`p-3 rounded-lg border-2 text-sm font-semibold transition ${paymentType === 'one_time' ? 'border-purple-600 bg-purple-50 text-purple-700' : 'border-slate-200 bg-white text-slate-600 hover:border-purple-300'}`}
             >
               <div className="text-xl mb-1">💰</div>
-              Pago Único
-              <div className="text-xs font-normal mt-1 opacity-70">Se cobra una sola vez</div>
+              {t('payment_type_one_time')}
+              <div className="text-xs font-normal mt-1 opacity-70">{t('payment_type_one_time_hint')}</div>
             </button>
             <button
               type="button"
@@ -142,23 +142,23 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
               className={`p-3 rounded-lg border-2 text-sm font-semibold transition ${paymentType === 'monthly' ? 'border-purple-600 bg-purple-50 text-purple-700' : 'border-slate-200 bg-white text-slate-600 hover:border-purple-300'}`}
             >
               <div className="text-xl mb-1">🔄</div>
-              Pago Mensual
-              <div className="text-xs font-normal mt-1 opacity-70">Se debita automáticamente</div>
+              {t('payment_type_monthly')}
+              <div className="text-xs font-normal mt-1 opacity-70">{t('payment_type_monthly_hint')}</div>
             </button>
           </div>
           {paymentType === 'monthly' && (
             <div className="mt-2 space-y-2">
-              <label className="block text-xs font-semibold text-slate-600">Día de cobro mensual</label>
+              <label className="block text-xs font-semibold text-slate-600">{t('billing_day_label')}</label>
               <select
                 value={billingDay}
                 onChange={e => setBillingDay(Number(e.target.value))}
                 className="w-full p-2 bg-white border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500"
               >
                 {Array.from({ length: 28 }, (_, i) => i + 1).map(d => (
-                  <option key={d} value={d}>Día {d} de cada mes</option>
+                  <option key={d} value={d}>{t('billing_day_option', { day: String(d) })}</option>
                 ))}
               </select>
-              <p className="text-xs text-slate-400">El cliente deberá aprobar el débito. Para Bolivia se enviará un recordatorio con QR ese día.</p>
+              <p className="text-xs text-slate-400">{t('billing_day_hint')}</p>
             </div>
           )}
         </div>

@@ -34,7 +34,7 @@ const JobRequestDetails: React.FC<JobRequestDetailsProps> = ({ job, invoice, cli
                 if (invoice.status === 'held') {
                     return <button onClick={() => onUpdateStatus(job.id, 'in_progress')} className="bg-green-600 text-white font-bold py-2 px-4 rounded-lg">{t('start_job')}</button>;
                 }
-                return <p className="text-sm font-semibold text-slate-500 italic">Esperando que el cliente realice el pago...</p>;
+                return <p className="text-sm font-semibold text-slate-500 italic">{t('waiting_for_client_payment')}</p>;
             case 'in_progress':
                 return <button onClick={() => onUpdateStatus(job.id, 'worker_completed')} className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg">{t('finish_request_confirmation')}</button>;
             case 'completed':
@@ -89,7 +89,7 @@ const JobRequestDetails: React.FC<JobRequestDetailsProps> = ({ job, invoice, cli
                              {job.status === 'pending' && (
                                  <div className="flex space-x-2 pt-2">
                                      <button onClick={() => onUpdateStatus(job.id, 'accepted')} className="flex-1 bg-green-600 text-white font-bold py-2 rounded-lg">{t('accept_job')}</button>
-                                     <button onClick={async () => {const reason = await showPrompt(t('decline_reason_prompt'), { title: 'Declinar trabajo', placeholder: 'Motivo del rechazo…', confirmLabel: 'Declinar' }); if(reason) onUpdateStatus(job.id, 'declined')}} className="flex-1 bg-red-600 text-white font-bold py-2 rounded-lg">{t('decline')}</button>
+                                     <button onClick={async () => {const reason = await showPrompt(t('decline_reason_prompt'), { title: t('decline_job_title'), placeholder: t('decline_reason_placeholder'), confirmLabel: t('decline') }); if(reason) onUpdateStatus(job.id, 'declined')}} className="flex-1 bg-red-600 text-white font-bold py-2 rounded-lg">{t('decline')}</button>
                                  </div>
                              )}
                         </div>
