@@ -1,14 +1,22 @@
 import React, { useState, useMemo } from 'react';
-import { Availability, DayOfWeek } from '../../types';
-import { formatTime12hr, toLocalDateString } from '../../utils/time';
+import { Availability } from '../../types';
+import {
+  addLocalDays,
+  calendarHoursForWindows,
+  formatTime12hr,
+  isOvernightWindow,
+  parseClockMinutes,
+  resolveDayAvailability,
+  toLocalDateString,
+  windowSegmentsForDay,
+  workerHasSlotsOnDate,
+} from '../../utils/time';
 
 interface AvailabilityCalendarProps {
   availability: Availability;
   availabilityOverrides?: { [date: string]: { start: string; end: string } | null };
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }
-
-const DAYS_OF_WEEK_NAMES: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 // --- Sub-components ---
 
@@ -20,25 +28,24 @@ const CalendarLegend: React.FC<{ t: (key: string) => string }> = ({ t }) => (
     </div>
 );
 
-const DailyScheduleView: React.FC<{ date: Date; availability: { start: string; end: string } | null; t: (key: string) => string }> = ({ date, availability, t }) => {
-  const hours = Array.from({ length: 17 }, (_, i) => i + 6); // 6 AM to 10 PM
+const DailyScheduleView: React.FC<{
+  date: Date;
+  availability: { start: string; end: string } | null;
+  previousAvailability: { start: string; end: string } | null;
+  t: (key: string) => string;
+}> = ({ date, availability, previousAvailability, t }) => {
+  const segments = windowSegmentsForDay(availability, previousAvailability);
+  const hours = calendarHoursForWindows([availability, previousAvailability, ...segments]);
+  const rangeStartHour = hours[0] ?? 6;
 
-  const calculateStyle = () => {
-    if (!availability) return { display: 'none' };
-    
-    const [startHour, startMinute] = availability.start.split(':').map(Number);
-    const [endHour, endMinute] = availability.end.split(':').map(Number);
-    
-    const totalStartMinutes = startHour * 60 + startMinute;
-    const totalEndMinutes = endHour * 60 + endMinute;
-
-    const startOffset = ((totalStartMinutes - (6 * 60)) / 60) * 2.5; // 2.5rem per hour from 6 AM
-    const duration = (totalEndMinutes - totalStartMinutes) / 60;
-    const height = duration * 2.5;
-
+  const calculateStyle = (segment: { start: string; end: string }) => {
+    const startMinutes = parseClockMinutes(segment.start) ?? 0;
+    const endMinutes = parseClockMinutes(segment.end) ?? 0;
+    const startOffset = ((startMinutes - rangeStartHour * 60) / 60) * 2.5;
+    const duration = Math.max((endMinutes - startMinutes) / 60, 0.4);
     return {
       top: `${startOffset}rem`,
-      height: `${height}rem`,
+      height: `${duration * 2.5}rem`,
     };
   };
 
@@ -48,16 +55,20 @@ const DailyScheduleView: React.FC<{ date: Date; availability: { start: string; e
       <div className="relative bg-white border border-slate-200 p-2 rounded-lg h-96 overflow-y-auto scrollbar-hide">
         {hours.map(hour => (
           <div key={hour} className="h-10 border-b border-gray-200 flex items-start">
-            <span className="text-xs text-black -mt-2 pr-2">{hour % 12 === 0 ? 12 : hour % 12} {hour < 12 || hour === 24 ? 'AM' : 'PM'}</span>
+            <span className="text-xs text-black -mt-2 pr-2">{hour % 12 === 0 ? 12 : hour % 12} {hour < 12 ? 'AM' : 'PM'}</span>
           </div>
         ))}
-         {availability && (
-            <div className="absolute left-12 right-2 rounded-lg bg-purple-50 border border-purple-200 p-2 shadow-sm" style={calculateStyle()}>
-                 <p className="text-xs font-bold text-black">{formatTime12hr(availability.start)} - {formatTime12hr(availability.end)}</p>
+         {segments.map((segment, index) => (
+            <div key={`${segment.start}-${segment.end}-${index}`} className="absolute left-12 right-2 rounded-lg bg-purple-50 border border-purple-200 p-2 shadow-sm" style={calculateStyle(segment)}>
+                 <p className="text-xs font-bold text-black">{
+                   availability && isOvernightWindow(availability.start, availability.end) && segment.start === availability.start
+                     ? `${formatTime12hr(availability.start)} - ${formatTime12hr(availability.end)}`
+                     : `${formatTime12hr(segment.start)} - ${formatTime12hr(segment.end)}`
+                 }</p>
                  <p className="text-xs text-black">{t('available')}</p>
             </div>
-         )}
-         {!availability && (
+         ))}
+         {segments.length === 0 && (
              <div className="absolute inset-0 flex items-center justify-center">
                  <p className="text-black font-semibold">{t('unavailable')}</p>
              </div>
@@ -76,17 +87,19 @@ const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({ availabilit
 
   const DAY_ABBREVIATIONS = useMemo(() => [t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')], [t]);
 
-  const getDayAvailabilityStatus = (date: Date): { available: boolean; isOverride: boolean; times: { start: string; end: string } | null } => {
+  const getDayAvailabilityStatus = (date: Date): { available: boolean; isOverride: boolean; times: { start: string; end: string } | null; previousTimes: { start: string; end: string } | null } => {
     const dateString = toLocalDateString(date);
     const override = availabilityOverrides?.[dateString];
-    
+    const times = resolveDayAvailability(availability, availabilityOverrides, date);
+    const previousDate = addLocalDays(date, -1);
+    const previousTimes = resolveDayAvailability(availability, availabilityOverrides, previousDate);
+    const available = workerHasSlotsOnDate(availability, availabilityOverrides, date);
+
     if (override !== undefined) {
-      return { available: override !== null, isOverride: true, times: override };
+      return { available, isOverride: true, times: override, previousTimes };
     }
-    
-    const dayOfWeek = DAYS_OF_WEEK_NAMES[date.getDay()];
-    const regular = availability[dayOfWeek];
-    return { available: regular !== null, isOverride: false, times: regular };
+
+    return { available, isOverride: false, times, previousTimes };
   };
 
   const calendarGrid = useMemo(() => {
@@ -169,7 +182,7 @@ const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({ availabilit
         </div>
         <CalendarLegend t={t} />
       </div>
-      <DailyScheduleView date={selectedDate} availability={selectedDayStatus.times} t={t} />
+      <DailyScheduleView date={selectedDate} availability={selectedDayStatus.times} previousAvailability={selectedDayStatus.previousTimes} t={t} />
     </div>
   );
 };

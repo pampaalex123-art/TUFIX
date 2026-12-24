@@ -39,6 +39,11 @@ export enum ServiceCategory {
   WAXING_SPECIALIST = 'Waxing Specialist',
   ESTHETICIAN = 'Esthetician',
   COLORIST_STYLIST = 'Colorist / Stylist',
+  // Bolivia launch roles
+  GAS_FITTER = 'Gas Fitter',
+  VETERINARIAN = 'Veterinarian',
+  DESIGNATED_DRIVER = 'Designated Driver',
+  AC_REFRIGERATION_TECHNICIAN = 'Air Conditioning / Refrigeration Technician',
   // New categories for 'Salud'
   DOCTOR = 'Doctor',
   NURSE = 'Nurse',

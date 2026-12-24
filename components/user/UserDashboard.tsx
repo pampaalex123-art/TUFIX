@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { Worker, ServiceCategory, DayOfWeek, JobRequest } from '../../types';
+import { Worker, ServiceCategory, JobRequest } from '../../types';
 import { SUPER_CATEGORIES, SERVICE_CATEGORIES, formatCurrency, JOB_TYPE_OPTIONS } from '../../constants';
-import { toLocalDateString } from '../../utils/time';
+import { workerHasSlotsOnDate } from '../../utils/time';
 import StarRating from '../common/StarRating';
 
 interface UserDashboardProps {
@@ -13,8 +13,6 @@ interface UserDashboardProps {
     onSelectWorker: (worker: Worker) => void;
     t: (key: string, replacements?: Record<string, string | number>) => string;
 }
-
-const DAYS_OF_WEEK: DayOfWeek[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 interface Filters {
   searchTerm: string;
@@ -117,13 +115,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
 
     const filteredWorkers = useMemo(() => {
         const checkAvailability = (worker: Worker, date: Date) => {
-            const dateString = toLocalDateString(date);
-            const dayOfWeek = DAYS_OF_WEEK[date.getDay()];
-            if (worker.availabilityOverrides && worker.availabilityOverrides[dateString] !== undefined) {
-                return worker.availabilityOverrides[dateString] !== null;
-            }
-            if (!worker.availability) return false;
-            return worker.availability[dayOfWeek] !== null;
+            return workerHasSlotsOnDate(worker.availability, worker.availabilityOverrides, date);
         };
 
         return (workers || []).filter(worker => {

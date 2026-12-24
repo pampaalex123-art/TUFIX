@@ -35,6 +35,14 @@ export const SERVICE_CATEGORIES = [
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.83-5.83M11.42 15.17l2.496-3.03c.527-1.032.47-2.34-.19-3.403L9.75 2.25 2.25 9.75l4.33 4.33c1.064.66 2.37.718 3.404.19l3.03-2.497m-2.25 2.25l-2.25-2.25" />,
   },
   {
+    name: ServiceCategory.GAS_FITTER,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z" />,
+  },
+  {
+    name: ServiceCategory.AC_REFRIGERATION_TECHNICIAN,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v18m0-18l3 3m-3-3L9 6m3 15l3-3m-3 3l-3-3M3 12h18M3 12l3-3m-3 3l3 3m15-3l-3-3m3 3l-3 3" />,
+  },
+  {
     name: ServiceCategory.PAINTER,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.043-.025a15.998 15.998 0 013.388-1.62m0 0a2.25 2.25 0 003.767-1.973 11.25 11.25 0 00-8.173-8.173 2.25 2.25 0 00-1.973 3.767l1.973 1.973a2.25 2.25 0 002.75 2.75l1.973 1.973z" />,
   },
@@ -111,6 +119,10 @@ export const SERVICE_CATEGORIES = [
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125V14.25m-17.25 4.5v-1.875a3.375 3.375 0 013.375-3.375h9.75a3.375 3.375 0 013.375 3.375v1.875M3.75 14.25v-3.375A3.375 3.375 0 017.125 7.5h9.75A3.375 3.375 0 0120.25 10.875v3.375" />,
   },
   {
+    name: ServiceCategory.DESIGNATED_DRIVER,
+    icon: <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125V14.25m-17.25 4.5v-1.875a3.375 3.375 0 013.375-3.375h9.75a3.375 3.375 0 013.375 3.375v1.875M3.75 14.25V9.75A2.25 2.25 0 016 7.5h7.5A2.25 2.25 0 0115.75 9.75v.75h2.379a1.5 1.5 0 011.06.44l1.622 1.621a1.5 1.5 0 01.439 1.061V17.25" />,
+  },
+  {
     name: ServiceCategory.MECHANIC,
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.83-5.83M11.42 15.17l2.496-3.03c.527-1.032.47-2.34-.19-3.403L9.75 2.25 2.25 9.75l4.33 4.33c1.064.66 2.37.718 3.404.19l3.03-2.497m-2.25 2.25l-2.25-2.25" />,
   },
@@ -159,6 +171,7 @@ export const SERVICE_CATEGORIES = [
     icon: <path strokeLinecap="round" strokeLinejoin="round" d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75" />,
   },
   { name: ServiceCategory.DOCTOR, icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /> },
+  { name: ServiceCategory.VETERINARIAN, icon: <path strokeLinecap="round" strokeLinejoin="round" d="M6.633 10.5c.806 0 1.533-.446 2.031-1.08a9.041 9.041 0 012.861-2.4c.723-.384 1.35-.956 1.653-1.715a4.498 4.498 0 00.322-1.672V3a.75.75 0 01.75-.75A2.25 2.25 0 0116.5 4.5c0 1.152-.26 2.243-.723 3.218-.266.558.107 1.282.725 1.282h.438c.808 0 1.555.37 2.047.999a5.25 5.25 0 01.513 6.053 5.25 5.25 0 01-4.394 2.448H9.75A5.25 5.25 0 014.5 13.5c0-1.61.746-3.05 1.91-3.99" /> },
   { name: ServiceCategory.NURSE, icon: <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" /> },
   { name: ServiceCategory.DENTIST, icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15.182 15.182a4.5 4.5 0 01-6.364 0M21 12a9 9 0 11-18 0 9 9 0 0118 0zM9 9.563V9.563a1.125 1.125 0 012.25 0V9.563a1.125 1.125 0 01-2.25 0z" /> },
   { name: ServiceCategory.PHARMACIST, icon: <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 1.5H5.25A2.25 2.25 0 003 3.75v16.5a2.25 2.25 0 002.25 2.25h13.5A2.25 2.25 0 0021 20.25V10.5a2.25 2.25 0 00-2.25-2.25H15M10.5 1.5L15 6.75m-4.5-5.25v5.25H15" /> },
@@ -217,6 +230,8 @@ export const SUPER_CATEGORIES = [
             ServiceCategory.BLACKSMITH,
             ServiceCategory.ELECTRICIAN,
             ServiceCategory.PLUMBER,
+            ServiceCategory.GAS_FITTER,
+            ServiceCategory.AC_REFRIGERATION_TECHNICIAN,
             ServiceCategory.PAINTER,
             ServiceCategory.HANDYMAN,
         ]
@@ -243,6 +258,7 @@ export const SUPER_CATEGORIES = [
             ServiceCategory.COOK,
             ServiceCategory.WAITER,
             ServiceCategory.TAXI_DRIVER,
+            ServiceCategory.DESIGNATED_DRIVER,
             ServiceCategory.MECHANIC,
             ServiceCategory.BAKER,
             ServiceCategory.TAILOR,
@@ -257,6 +273,7 @@ export const SUPER_CATEGORIES = [
         imageUrl: 'https://images.unsplash.com/photo-1505751172876-fa1923c5c528?auto=format&fit=crop&w=400&q=80',
         subCategories: [
             ServiceCategory.DOCTOR,
+            ServiceCategory.VETERINARIAN,
             ServiceCategory.NURSE,
             ServiceCategory.DENTIST,
             ServiceCategory.PHARMACIST,
@@ -348,6 +365,8 @@ export const JOB_TYPE_OPTIONS: Record<ServiceCategory, string[]> = {
   [ServiceCategory.HANDYMAN]: ['Furniture Assembly', 'TV Mounting', 'Minor Plumbing', 'Drywall Repair', 'Picture Hanging', 'General Repairs'],
   [ServiceCategory.ELECTRICIAN]: ['Wiring & Rewiring', 'Fixture Installation', 'Outlet & Switch Repair', 'EV Charger Installation', 'Panel Upgrades', 'Smart Home Setup'],
   [ServiceCategory.PLUMBER]: ['Leak Repair', 'Drain Cleaning', 'Toilet Installation', 'Water Heater Repair', 'Pipe Fitting', 'Garbage Disposal'],
+  [ServiceCategory.GAS_FITTER]: ['Gas Leak Repair', 'Gas Appliance Installation', 'Gas Water Heater Connection', 'Gas Pipe Installation', 'Gas Safety Inspection'],
+  [ServiceCategory.AC_REFRIGERATION_TECHNICIAN]: ['AC Installation', 'AC Repair', 'Refrigerant Recharge', 'AC Preventive Maintenance', 'Refrigerator Repair'],
   [ServiceCategory.PAINTER]: ['Interior Painting', 'Exterior Painting', 'Cabinet Painting', 'Deck Staining', 'Wallpaper Removal', 'Trim Painting'],
   [ServiceCategory.CARPENTER]: ['Custom Shelving', 'Trim & Molding', 'Deck Building', 'Door Installation', 'Frame Repair', 'Cabinet Installation'],
   [ServiceCategory.CLEANER]: ['Standard Cleaning', 'Deep Cleaning', 'Move-in/Move-out', 'Window Cleaning', 'Carpet Cleaning', 'Office Cleaning'],
@@ -367,6 +386,7 @@ export const JOB_TYPE_OPTIONS: Record<ServiceCategory, string[]> = {
   [ServiceCategory.COOK]: ['Meal Prep', 'Event Catering', 'Private Chef', 'Specialty Cuisine', 'Baking & Pastry'],
   [ServiceCategory.WAITER]: ['Event Serving', 'Bartending', 'Restaurant Staffing', 'Fine Dining Service', 'Banquets'],
   [ServiceCategory.TAXI_DRIVER]: ['Airport Transfer', 'City Tours', 'Corporate Transport', 'Package Delivery', 'Local Rides'],
+  [ServiceCategory.DESIGNATED_DRIVER]: ['Night Ride Home', 'Event Pickup', 'Designated Driver Airport Transfer', 'Hourly Designated Driver', 'Corporate Event Driver'],
   [ServiceCategory.MECHANIC]: ['Oil Change', 'Brake Repair', 'Engine Diagnostics', 'Tire Rotation', 'General Maintenance'],
   [ServiceCategory.HAIRDRESSER]: ['Cut & Style', 'Coloring', 'Highlights', 'Updos & Styling', 'Hair Treatments', 'Balayage', 'Blowout & Styling', 'Bridal & Event Hair', 'Color Correction', 'Hair Extensions'],
   [ServiceCategory.BAKER]: ['Custom Cakes', 'Wedding Cakes', 'Bread Baking', 'Pastries & Desserts', 'Artisan Breads'],
@@ -380,6 +400,7 @@ export const JOB_TYPE_OPTIONS: Record<ServiceCategory, string[]> = {
   [ServiceCategory.COLORIST_STYLIST]: ['Hair Coloring', 'Balayage & Highlights', 'Color Correction', 'Blowout & Styling', 'Bridal & Event Hairstyles', 'Hair Treatments'],
   [ServiceCategory.MAIL_CARRIER]: ['Local Package Delivery', 'Document Courier', 'Bulk Mail Handling', 'Scheduled Pickups'],
   [ServiceCategory.DOCTOR]: ['General Consultation', 'Annual Check-up', 'Minor Illness Treatment', 'Health Screening', 'Vaccinations'],
+  [ServiceCategory.VETERINARIAN]: ['Veterinary Home Visit', 'Pet Vaccination', 'Pet Wellness Check', 'Emergency Pet Care', 'Pet Deworming'],
   [ServiceCategory.NURSE]: ['Home Care', 'Wound Dressing', 'Medication Administration', 'Post-operative Care', 'Health Monitoring'],
   [ServiceCategory.DENTIST]: ['Dental Cleaning', 'Fillings', 'Check-up & X-Ray', 'Tooth Extraction', 'Teeth Whitening'],
   [ServiceCategory.PHARMACIST]: ['Prescription Filling', 'Medication Review', 'Health Advice', 'Over-the-counter Consultation'],
