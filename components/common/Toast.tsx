@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import { readAppLanguage } from '../../utils/time';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 export type ToastType = 'success' | 'error' | 'warning' | 'info' | 'loading';
@@ -136,7 +137,7 @@ const ToastMessage: React.FC<{
             color: '#9ca3af', padding: 2, marginLeft: 4, flexShrink: 0,
             display: 'flex', alignItems: 'center',
           }}
-          aria-label="Cerrar"
+          aria-label={readAppLanguage() === 'en' ? 'Close' : 'Cerrar'}
         >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
             <path d="M2 2l10 10M12 2L2 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

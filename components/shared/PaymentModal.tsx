@@ -44,7 +44,13 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
     'stripe'
   );
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [locationText, setLocationText] = useState(job?.location || '');
+
+  const paymentErrorMessage = (caught: unknown) => {
+    const message = caught instanceof Error ? caught.message.trim() : '';
+    return message || t('payment could not start');
+  };
 
   const isCardMethod = selectedMethod === 'stripe' || selectedMethod === 'visa' || selectedMethod === 'mastercard';
 
@@ -78,7 +84,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
 
   const handleStripePayment = async () => {
     try {
-      const response = await fetch(apiUrl('/api/stripe/create-session'), {
+      const response = await fetch(apiUrl('/api/Stripe/create-session'), {
         method: 'POST',
         headers: await authorizedJsonHeaders(),
         body: JSON.stringify({
@@ -90,8 +96,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
       if (!response.ok) throw new Error(data.error || 'Failed to create Stripe session');
       if (!data.url) throw new Error('No Stripe URL returned');
       window.location.href = data.url;
-    } catch (error: any) {
-      // error handled by caller
+    } catch (caught) {
+      setError(paymentErrorMessage(caught));
       setLoading(false);
     }
   };
@@ -122,13 +128,14 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
       } else {
         window.location.href = init_point;
       }
-    } catch (error: any) {
-      // error handled by caller
+    } catch (caught) {
+      setError(paymentErrorMessage(caught));
       setLoading(false);
     }
   };
 
   const handleContinue = async () => {
+    setError(null);
     setLoading(true);
     try {
       // Save location as plain text if provided
@@ -148,8 +155,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
       } else if (selectedMethod === 'qr_bob') {
         onConfirm();
       }
-    } catch (error) {
-      // error handled by caller
+    } catch (caught) {
+      setError(paymentErrorMessage(caught));
       setLoading(false);
     }
   };
@@ -234,7 +241,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
                 return true;
               })
               .map((option) => (
-                <button key={option.id} onClick={() => setSelectedMethod(option.id)}
+                <button key={option.id} onClick={() => { setSelectedMethod(option.id); setError(null); }}
                 className={`w-full flex items-center p-4 rounded-2xl border-2 transition-all duration-200 text-left ${
                   selectedMethod === option.id ? 'border-purple-600 bg-purple-50' : 'border-gray-100 hover:border-gray-200 bg-white'}`}>
                 <div className={`w-14 h-10 rounded-xl flex items-center justify-center ${selectedMethod === option.id ? 'bg-white shadow-sm' : 'bg-gray-50'}`}>
@@ -254,6 +261,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
 
         {/* Footer */}
         <div className="p-6 border-t border-gray-100 space-y-3">
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+              {error}
+            </div>
+          )}
           <button onClick={handleContinue} disabled={loading}
             className="w-full bg-purple-600 text-white font-bold py-4 rounded-2xl hover:bg-purple-700 disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-purple-200">
             {loading

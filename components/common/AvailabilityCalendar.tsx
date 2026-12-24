@@ -7,10 +7,14 @@ import {
   isOvernightWindow,
   parseClockMinutes,
   resolveDayAvailability,
+  shiftCalendarMonth,
   toLocalDateString,
   windowSegmentsForDay,
   workerHasSlotsOnDate,
 } from '../../utils/time';
+
+const WEEKDAY_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+const MONTH_KEYS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'] as const;
 
 interface AvailabilityCalendarProps {
   availability: Availability;
@@ -51,7 +55,7 @@ const DailyScheduleView: React.FC<{
 
   return (
     <div className="w-full lg:w-1/3 pl-0 lg:pl-6 mt-8 lg:mt-0">
-      <h3 className="text-lg font-semibold text-center mb-2 text-black">{t(date.toLocaleDateString(undefined, { weekday: 'long' }).toLowerCase())}, {t(date.toLocaleDateString(undefined, { month: 'long' }).toLowerCase())} {date.getDate()}</h3>
+      <h3 className="text-lg font-semibold text-center mb-2 text-black">{t(WEEKDAY_KEYS[date.getDay()])}, {t(MONTH_KEYS[date.getMonth()])} {date.getDate()}</h3>
       <div className="relative bg-white border border-slate-200 p-2 rounded-lg h-96 overflow-y-auto scrollbar-hide">
         {hours.map(hour => (
           <div key={hour} className="h-10 border-b border-gray-200 flex items-start">
@@ -125,11 +129,7 @@ const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({ availabilit
   }, [currentDate]);
 
   const changeMonth = (offset: number) => {
-    setCurrentDate(prevDate => {
-      const newDate = new Date(prevDate);
-      newDate.setMonth(newDate.getMonth() + offset);
-      return newDate;
-    });
+    setCurrentDate(prevDate => shiftCalendarMonth(prevDate, offset));
   };
 
   const isSameDay = (d1: Date, d2: Date | null) => {
@@ -143,9 +143,9 @@ const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({ availabilit
     <div className="flex flex-col lg:flex-row">
       <div className="w-full lg:w-2/3">
         <div className="flex items-center justify-between mb-4">
-          <button onClick={() => changeMonth(-1)} aria-label="Previous month" className="p-2 rounded-full hover:bg-gray-100"><svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg></button>
-          <h3 className="text-lg font-bold text-pink-500">{t(currentDate.toLocaleString('default', { month: 'long' }).toLowerCase())} {currentDate.getFullYear()}</h3>
-          <button onClick={() => changeMonth(1)} aria-label="Next month" className="p-2 rounded-full hover:bg-gray-100"><svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg></button>
+          <button onClick={() => changeMonth(-1)} aria-label={t('previous month')} className="p-2 rounded-full hover:bg-gray-100"><svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg></button>
+          <h3 className="text-lg font-bold text-pink-500">{t(MONTH_KEYS[currentDate.getMonth()])} {currentDate.getFullYear()}</h3>
+          <button onClick={() => changeMonth(1)} aria-label={t('next month')} className="p-2 rounded-full hover:bg-gray-100"><svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg></button>
         </div>
         <div className="grid grid-cols-7 gap-1 text-center text-sm text-black mb-2">{DAY_ABBREVIATIONS.map(day => <div key={day}>{day}</div>)}</div>
         <div className="grid grid-cols-7">

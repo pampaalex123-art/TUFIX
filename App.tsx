@@ -1402,11 +1402,13 @@ const AppInner: React.FC = () => {
     try {
       await setDoc(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify(newJob)));
       void sendNotification({ template: 'new_job', recipientId: details.worker.id, jobId: newJob.id });
+      setView({ screen: 'MY_JOBS' });
+      showToast(t('booking request submitted successfully'), 'success');
     } catch (err) {
       console.error('Failed to save job request:', err);
+      setJobRequests(prev => prev.filter(job => job.id !== newJob.id));
+      showToast(t('booking request failed'), 'error');
     }
-    setView({ screen: 'MY_JOBS' });
-    showToast(t('booking request submitted successfully'), 'success');
   };
 
   const handleLeaveUserReview = (job: JobRequest) => {
@@ -1877,9 +1879,13 @@ const AppInner: React.FC = () => {
     }
   };
 
-  const handleRaiseDispute = (jobId: string, reason: string) => {
+  const handleRaiseDispute = async (jobId: string, reason: string) => {
     const job = jobRequests.find(j => j.id === jobId);
     if (!job) return;
+    if (!reason.trim()) {
+      showToast(t('provide dispute reason alert'), 'warning');
+      return;
+    }
     
     const newDispute: Dispute = {
         id: `disp-${Date.now()}`,
@@ -1893,20 +1899,25 @@ const AppInner: React.FC = () => {
         messages: [],
         createdAt: new Date().toISOString(),
     };
+    const previousDisputeId = job.disputeId;
 
     setDisputes(prev => [...prev, newDispute]);
     setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId: newDispute.id } : j));
-    void setDoc(doc(db, 'disputes', newDispute.id), newDispute).catch((error) => {
+    try {
+      await setDoc(doc(db, 'disputes', newDispute.id), newDispute);
+      await updateDoc(doc(db, 'jobRequests', jobId), { disputeId: newDispute.id });
+    } catch (error) {
       console.error('Failed to persist dispute:', error);
-    });
-    void updateDoc(doc(db, 'jobRequests', jobId), { disputeId: newDispute.id }).catch((error) => {
-      console.error('Failed to attach dispute to job:', error);
-    });
+      setDisputes(prev => prev.filter(dispute => dispute.id !== newDispute.id));
+      setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId: previousDisputeId } : j));
+      showToast(t('dispute could not be saved'), 'error');
+      return;
+    }
     
     // Notify admin via sendNotification API
     void sendNotification({ template: 'dispute_opened', recipientId: currentAdminId, jobId, entityId: newDispute.id });
     
-    showAlert(t('provide dispute reason alert'));
+    showToast(t('dispute opened successfully'), 'success');
     
     if (userType === 'user') setView({ screen: 'MY_JOBS' });
     else if (userType === 'worker') setView({ screen: 'WORKER_DASHBOARD' });
@@ -2853,6 +2864,7 @@ const AppInner: React.FC = () => {
           currentUser={currentUser}
           userType={userType}
           humanMessages={messages}
+          compact={view.screen === 'AUTH' || view.screen === 'PASSWORD_RECOVERY'}
           onOpenHumanThread={(conversationId, adminUid) => {
             setSupportAdminId(adminUid);
             setView({ screen: 'MESSAGING', conversationId, backView: view });

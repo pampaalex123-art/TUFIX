@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Worker, User, JobRequest, Coordinates } from '../../types';
-import { appLocale, formatTime12hr, generateSlotsForDate, toLocalDateString, workerHasSlotsOnDate } from '../../utils/time';
+import { appLocale, formatTime12hr, generateSlotsForDate, isSlotPastOnDate, shiftCalendarMonth, toLocalDateString, workerHasSlotsOnDate } from '../../utils/time';
 import { formatCurrency } from '../../constants';
 import LocationPicker from '../shared/LocationPicker';
 import { useDialog } from '../common/Dialog';
@@ -22,6 +22,8 @@ const isSameDay = (d1: Date, d2: Date | null) => {
 
 const formatDateForInput = (date: Date): string => toLocalDateString(date);
 
+const ACTIVE_BOOKING_STATUSES = new Set(['pending', 'accepted', 'in_progress', 'worker_completed']);
+
 
 const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobRequests, onBack, onSubmit, t }) => {
   const { showAlert } = useDialog();
@@ -42,11 +44,11 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
       .filter(job => 
           job.workerId === worker.id && 
           job.date === dateString && 
-          (job.status === 'pending' || job.status === 'accepted')
+          ACTIVE_BOOKING_STATUSES.has(job.status)
       )
       .map(job => job.time);
     
-    return allPossibleSlots.filter(slot => !bookedTimes.includes(slot));
+    return allPossibleSlots.filter(slot => !bookedTimes.includes(slot) && !isSlotPastOnDate(selectedDate, slot));
   }, [selectedDate, worker, allJobRequests]);
 
   const calendarGrid = useMemo(() => {
@@ -74,6 +76,10 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDate || !selectedTime || !description.trim() || !coordinates) {
+      showAlert(t('please select a date time provide a description and choose a location'));
+      return;
+    }
+    if (isSlotPastOnDate(selectedDate, selectedTime)) {
       showAlert(t('please select a date time provide a description and choose a location'));
       return;
     }
@@ -116,9 +122,9 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
                  <label className="block text-base sm:text-lg font-medium mb-2 text-black">{t('select date')}</label>
                  <div className="p-3 sm:p-4 border rounded-lg border-slate-200">
                     <div className="flex items-center justify-between mb-4">
-                        <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() - 1)))} className="p-2 rounded-full hover:bg-slate-100">&lt;</button>
+                        <button type="button" onClick={() => setCalendarDate(d => shiftCalendarMonth(d, -1))} className="p-2 rounded-full hover:bg-slate-100">&lt;</button>
                         <h3 className="font-semibold text-sm sm:text-base text-black">{calendarDate.toLocaleString(appLocale(), { month: 'long', year: 'numeric' })}</h3>
-                        <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() + 1)))} className="p-2 rounded-full hover:bg-slate-100">&gt;</button>
+                        <button type="button" onClick={() => setCalendarDate(d => shiftCalendarMonth(d, 1))} className="p-2 rounded-full hover:bg-slate-100">&gt;</button>
                     </div>
                     <div className="grid grid-cols-7 gap-1 text-center text-[10px] sm:text-sm mb-2 font-bold text-black">{[t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')].map(day => <div key={day}>{day}</div>)}</div>
                     <div className="grid grid-cols-7 gap-1">
@@ -182,11 +188,14 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
             }}
             t={t}
           />
+          {!coordinates && (
+            <p className="mt-2 text-sm text-amber-700">{t('map tap select')}</p>
+          )}
         </div>
         
         <div className="pt-5 flex justify-end space-x-3">
           <button type="button" onClick={onBack} className="bg-slate-200 font-bold py-2 px-4 rounded-lg text-black">{t('cancel')}</button>
-          <button type="submit" className="bg-purple-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-purple-700 disabled:bg-slate-400" disabled={!selectedDate || !selectedTime || !description.trim()}>{t('submit request')}</button>
+          <button type="submit" className="bg-purple-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-purple-700 disabled:bg-slate-400" disabled={!selectedDate || !selectedTime || !description.trim() || !coordinates}>{t('submit request')}</button>
         </div>
       </form>
     </div>

@@ -6,7 +6,7 @@ import { JOB_TYPE_OPTIONS, CURRENCIES, ARGENTINA_ENABLED, inferMarketplaceCountr
 import { Language } from '../shared/LoginScreen';
 import MercadoPagoConnect from './MercadoPagoConnect';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
-import { toLocalDateString } from '../../utils/time';
+import { shiftCalendarMonth, toLocalDateString } from '../../utils/time';
 
 // --- Types & Constants ---
 const DAYS_OF_WEEK: DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -89,7 +89,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
   const { showToast } = useToast();
   const [formData, setFormData] = useState<Worker>({
     ...worker,
-    avgJobCost: worker.avgJobCost || { amount: 0, currency: worker.country === 'bolivia' ? 'BOB' : worker.country === 'argentina' ? 'ARS' : 'USD' },
+    avgJobCost: worker.avgJobCost || { amount: 0, currency: worker.country === 'argentina' ? 'ARS' : 'BOB' },
     paymentMethods: worker.paymentMethods || {},
     regions: worker.regions || [],
     jobTypes: worker.jobTypes || [],
@@ -493,7 +493,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                       <div className="mt-3 p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
                         <p className="text-xs font-semibold text-slate-600 mb-2">Datos bancarios</p>
                         <input type="text" placeholder="Banco" name="paymentMethod_bankName" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
-                        <input type="text" placeholder="Número de cuenta / CBU / CVU" name="paymentMethod_bankAccount" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
+                        <input type="text" placeholder={selectedCountry === 'argentina' ? 'Número de cuenta / CBU / CVU' : (language === 'en' ? 'Bank account / QR' : 'Número de cuenta bancaria / QR')} name="paymentMethod_bankAccount" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
                         <input type="text" placeholder="Alias (opcional)" name="paymentMethod_bankAlias" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
                       </div>
                     )}
@@ -589,9 +589,9 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
           <p className="text-sm text-slate-500 mb-4">{t('custom availability desc')}</p>
            <div className="bg-slate-50 p-4 rounded-lg">
                 <div className="flex items-center justify-between mb-4">
-                    <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() - 1)))} className="p-2 rounded-full hover:bg-slate-200">&lt;</button>
+                    <button type="button" onClick={() => setCalendarDate(d => shiftCalendarMonth(d, -1))} className="p-2 rounded-full hover:bg-slate-200">&lt;</button>
                     <h3 className="text-lg font-semibold text-slate-800">{calendarDate.toLocaleString(language, { month: 'long', year: 'numeric' })}</h3>
-                    <button type="button" onClick={() => setCalendarDate(d => new Date(d.setMonth(d.getMonth() + 1)))} className="p-2 rounded-full hover:bg-slate-200">&gt;</button>
+                    <button type="button" onClick={() => setCalendarDate(d => shiftCalendarMonth(d, 1))} className="p-2 rounded-full hover:bg-slate-200">&gt;</button>
                 </div>
                 <div className="grid grid-cols-7 gap-1 text-center text-sm text-slate-600 mb-2">{translatedDayAbbreviations.map(day => <div key={day}>{day}</div>)}</div>
                 <div className="grid grid-cols-7">

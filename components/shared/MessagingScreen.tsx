@@ -2,6 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { User, Worker, Message, Invoice, JobRequest, Coordinates } from '../../types';
 import { formatDistanceToNow } from '../../utils/time';
+import { inferMarketplaceCountry } from '../../constants';
 import PaymentModal from './PaymentModal';
 import BoliviaPaymentModal from './BoliviaPaymentModal';
 import ReceiptModal from './ReceiptModal';
@@ -500,8 +501,12 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
       {isPaymentModalOpen && selectedInvoice && (() => {
         const job = (jobRequests ?? []).find(j => j.id === selectedInvoice.jobId);
         const worker = isCurrentUserWorker ? currentUser as Worker : otherParticipant as Worker;
-        const phoneCode = (currentUser as any)?.phoneNumber?.code || '';
-        if (phoneCode === '+591') {
+        const country = inferMarketplaceCountry({
+          country: (currentUser as User | Worker)?.country,
+          location: (currentUser as User | Worker)?.location,
+          phoneCode: (currentUser as User | Worker)?.phoneNumber?.code,
+        });
+        if (country === 'bolivia') {
           return (
             <BoliviaPaymentModal
               invoice={selectedInvoice}

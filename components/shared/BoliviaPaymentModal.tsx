@@ -74,6 +74,8 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
   const [paymentVerified, setPaymentVerified] = useState(false);
   const [polling, setPolling] = useState(false);
   const [qrDownloading, setQrDownloading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const qrImgRef = useRef<HTMLImageElement>(null);
 
@@ -152,11 +154,14 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
 
   // Record a pending-verification claim. The browser never marks the invoice held.
   const handleMarkAsPaid = async () => {
+    if (submitting) return;
+    setSubmitError(null);
     const invoiceId = documentIdOrNull(invoice?.id);
     if (!invoiceId) {
-      setStep('confirm');
+      setSubmitError('No se pudo identificar la factura. Intentá de nuevo. / Could not identify the invoice. Please try again.');
       return;
     }
+    setSubmitting(true);
     try {
       const response = await fetch(apiUrl('/api/payments/escrow'), {
         method: 'POST',
@@ -170,10 +175,13 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'No se pudo registrar el pago');
-    } catch (e) {
+      setStep('confirm');
+    } catch (e: any) {
       console.error('Error marking as paid:', e);
+      setSubmitError(e?.message || 'No se pudo registrar el pago. Intentá de nuevo. / Could not record the payment. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-    setStep('confirm');
   };
 
   // Client confirmation only records the claim. Admin verification moves the invoice to held.
@@ -423,21 +431,26 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
         </div>
 
         <div className="p-5 border-t border-gray-100 space-y-2 flex-shrink-0">
+          {submitError && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+              {submitError}
+            </div>
+          )}
           {paymentVerified ? (
-            <button onClick={handleMarkAsPaid}
-              className="w-full bg-green-600 text-white font-bold py-4 rounded-2xl hover:bg-green-700 flex items-center justify-center gap-2 shadow-lg shadow-green-200">
+            <button onClick={handleMarkAsPaid} disabled={submitting}
+              className="w-full bg-green-600 text-white font-bold py-4 rounded-2xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-green-200">
               <Check className="w-5 h-5" />
-              ¡Pago detectado! Continuar
+              {submitting ? 'Registrando pago...' : '¡Pago detectado! Continuar'}
             </button>
           ) : (
-            <button onClick={() => { startPolling(); handleMarkAsPaid(); }}
-              className="w-full bg-green-600 text-white font-bold py-4 rounded-2xl hover:bg-green-700 flex items-center justify-center gap-2 shadow-lg shadow-green-200">
+            <button onClick={() => { startPolling(); handleMarkAsPaid(); }} disabled={submitting}
+              className="w-full bg-green-600 text-white font-bold py-4 rounded-2xl hover:bg-green-700 disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-green-200">
               <Check className="w-5 h-5" />
-              Ya realicé el pago
+              {submitting ? 'Registrando pago...' : 'Ya realicé el pago'}
             </button>
           )}
-          <button onClick={() => setStep('select')}
-            className="w-full py-2 text-gray-400 text-sm font-medium hover:text-gray-600">
+          <button onClick={() => setStep('select')} disabled={submitting}
+            className="w-full py-2 text-gray-400 text-sm font-medium hover:text-gray-600 disabled:opacity-50">
             ← Cambiar método
           </button>
         </div>
