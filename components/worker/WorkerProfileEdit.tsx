@@ -7,6 +7,9 @@ import { Language } from '../shared/LoginScreen';
 import MercadoPagoConnect from './MercadoPagoConnect';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 import { shiftCalendarMonth, toLocalDateString } from '../../utils/time';
+import PaymentQrUpload from '../shared/PaymentQrUpload';
+import { auth } from '../../firebase';
+import { loadWorkerPaymentQr, saveWorkerPaymentQr, type StoredPaymentQr } from '../../lib/payments/qrStore';
 
 // --- Types & Constants ---
 const DAYS_OF_WEEK: DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -112,6 +115,38 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
   const [selectedCity, setSelectedCity] = useState(initialCity);
   const [newCustomJobType, setNewCustomJobType] = useState('');
   const [customJobTypes, setCustomJobTypes] = useState<string[]>([]);
+  const [existingQr, setExistingQr] = useState<StoredPaymentQr | null>(null);
+  const [pendingQr, setPendingQr] = useState<{
+    imageDataUrl: string;
+    payload: string;
+    paymentCrc: StoredPaymentQr['paymentCrc'];
+    expiry: StoredPaymentQr['expiry'];
+    providedExpiry: string | null;
+  } | null>(null);
+  const [qrSaveError, setQrSaveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadWorkerPaymentQr(worker.id)
+      .then((record) => {
+        if (!cancelled) {
+          setExistingQr(record);
+          if (record) {
+            setPendingQr({
+              imageDataUrl: record.imageDataUrl,
+              payload: record.payload,
+              paymentCrc: record.paymentCrc,
+              expiry: record.expiry,
+              providedExpiry: record.providedExpiry,
+            });
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setExistingQr(null);
+      });
+    return () => { cancelled = true; };
+  }, [worker.id]);
 
   useEffect(() => {
     setFormData(prev => ({
@@ -286,8 +321,43 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
       });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setQrSaveError(null);
+    const qrSelected = !!(formData.paymentMethods as any)?.qr;
+    if (qrSelected) {
+      if (!pendingQr?.imageDataUrl || !pendingQr.payload) {
+        setQrSaveError(t('qr worker required'));
+        showToast(t('qr worker required'), 'error');
+        return;
+      }
+      const uid = auth.currentUser?.uid;
+      if (!uid || uid !== worker.id) {
+        setQrSaveError(t('qr worker auth required'));
+        showToast(t('qr worker auth required'), 'error');
+        return;
+      }
+      try {
+        const record: StoredPaymentQr = {
+          ownerId: worker.id,
+          imageDataUrl: pendingQr.imageDataUrl,
+          payload: pendingQr.payload,
+          qrChecksum: 'valid',
+          paymentCrc: pendingQr.paymentCrc,
+          expiry: pendingQr.expiry,
+          providedExpiry: pendingQr.providedExpiry,
+          updatedAt: new Date().toISOString(),
+          updatedBy: uid,
+        };
+        await saveWorkerPaymentQr(worker.id, record);
+        setExistingQr(record);
+      } catch (error: any) {
+        const message = error?.message || t('qr save failed');
+        setQrSaveError(message);
+        showToast(message, 'error');
+        return;
+      }
+    }
     onSave(formData);
   };
 
@@ -464,12 +534,12 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                 </div>
 
                 <div className="md:col-span-2 mt-4">
-                    <label className="block text-sm font-medium text-slate-600 mb-2">Métodos de Cobro</label>
-                    <p className="text-xs text-slate-400 mb-3">Seleccioná cómo querés recibir tus pagos.</p>
+                    <label className="block text-sm font-medium text-slate-600 mb-2">{t('qr payout methods title')}</label>
+                    <p className="text-xs text-slate-400 mb-3">{t('qr payout methods hint')}</p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {[
                         { id: 'mercadopago', label: 'Mercado Pago', icon: '💳', desc: 'Recibí pagos vía Mercado Pago' },
-                        { id: 'qr', label: 'Código QR', icon: '📲', desc: 'Generá un QR para cobrar' },
+                        { id: 'qr', label: t('qr method checkbox'), icon: '📲', desc: t('qr method checkbox desc') },
                         { id: 'bank', label: 'Transferencia Bancaria', icon: '🏦', desc: 'Directo a tu cuenta bancaria' },
                         { id: 'stripe', label: 'Stripe', icon: '💰', desc: 'Pagos internacionales con Stripe' },
                         { id: 'card', label: 'Tarjeta Predeterminada', icon: '💳', desc: 'Cobro a tarjeta guardada' },
@@ -489,6 +559,16 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                         </label>
                       ))}
                     </div>
+                    {(formData.paymentMethods as any)?.qr && (
+                      <div className="mt-3">
+                        <PaymentQrUpload
+                          t={t}
+                          existing={existingQr}
+                          onValidated={setPendingQr}
+                        />
+                        {qrSaveError && <p className="text-xs text-red-600 mt-2">{qrSaveError}</p>}
+                      </div>
+                    )}
                     {(formData.paymentMethods as any)?.bank && (
                       <div className="mt-3 p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
                         <p className="text-xs font-semibold text-slate-600 mb-2">Datos bancarios</p>

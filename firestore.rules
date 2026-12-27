@@ -267,6 +267,20 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Worker receiving-QR images are private payout details.
+    // Only the worker who owns the document, or an admin, may read or replace it.
+    // Clients pay TUFIX's central QR in systemConfig/tufixReceivingQr instead.
+    match /workerPaymentQr/{workerId} {
+      allow read: if isOwner(workerId) || isAdmin();
+      allow create, update: if (isOwner(workerId) || isAdmin())
+        && request.resource.data.ownerId == workerId
+        && request.resource.data.imageDataUrl is string
+        && request.resource.data.imageDataUrl.size() < 900000
+        && request.resource.data.payload is string
+        && request.resource.data.qrChecksum == 'valid';
+      allow delete: if isOwner(workerId) || isAdmin();
+    }
+
     // Server-only. The Admin SDK bypasses these rules.
     match /config/{configId} {
       allow read, write: if false;

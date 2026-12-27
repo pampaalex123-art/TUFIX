@@ -4,6 +4,8 @@ import { SERVICE_CATEGORIES, formatCurrency } from '../../constants';
 import AdminTransactionsScreen from './AdminTransactionsScreen';
 import AdminDisputesScreen from '../new/AdminDisputesScreen';
 import AppAnalyticsDashboard from './AppAnalyticsDashboard';
+import AdminPayoutPanel from './AdminPayoutPanel';
+import AdminCentralQrSettings from './AdminCentralQrSettings';
 import { useToast } from '../common/Toast';
 import { useDialog } from '../common/Dialog';
 import { formatDistanceToNow } from '../../utils/time';
@@ -60,7 +62,7 @@ const downloadCSV = (csvString: string, filename: string) => {
 type SortDirection = 'ascending' | 'descending';
 type ClientSortKey = 'name' | 'location' | 'jobsRequested' | 'signupDate';
 type WorkerSortKey = 'name' | 'service' | 'location' | 'rating' | 'jobsCompleted' | 'totalEarnings' | 'signupDate';
-type AdminTab = 'clients' | 'providers' | 'transactions' | 'disputes' | 'support' | 'verifications' | 'settings' | 'ai_analytics';
+type AdminTab = 'clients' | 'providers' | 'transactions' | 'payouts' | 'disputes' | 'support' | 'verifications' | 'settings' | 'ai_analytics';
 
 interface ClientFilters {
     nameOrEmail: string;
@@ -497,6 +499,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                             <TabButton tabId="providers">{t('providers')}</TabButton>
                             <TabButton tabId="verifications" badgeCount={verificationsCount}>{t('verifications')}</TabButton>
                             <TabButton tabId="transactions">{t('transactions')}</TabButton>
+                            <TabButton tabId="payouts">{t('payouts tab')}</TabButton>
                             <TabButton tabId="disputes" badgeCount={openDisputesCount}>{t('disputes')}</TabButton>
                             <TabButton tabId="support" badgeCount={openSupportChatsCount}>{t('support')}</TabButton>
                             <TabButton tabId="ai_analytics">📊 Analytics</TabButton>
@@ -857,11 +860,21 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                         transactions={transactions ?? []}
                     />
                 )}
+                {activeTab === 'payouts' && (
+                    <AdminPayoutPanel
+                        jobs={allJobs}
+                        workers={workers}
+                        users={users}
+                        invoices={invoices}
+                        t={t}
+                    />
+                )}
                 {activeTab === 'settings' && (
                     <div className="p-8 space-y-8">
                         <div>
                             <h2 className="text-2xl font-bold text-black mb-4">{t('financial settings')}</h2>
-                            <div className="bg-slate-50 p-6 rounded-xl border border-slate-200">
+                            <AdminCentralQrSettings t={t} />
+                            <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 mt-6">
                                 <div className="flex flex-col md:flex-row md:items-center justify-between space-y-4 md:space-y-0">
                                     <div>
                                         <h3 className="text-lg font-bold text-black">{t('mercado pago holding account')}</h3>
