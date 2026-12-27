@@ -1042,7 +1042,8 @@ const translations: Record<Language, Record<string, string>> = {
         "qr profile saved qr pending": "Profile saved. The receiving QR was not stored yet.",
         "qr save failed rules": "The receiving QR could not be saved. If the new Firestore rules are not published yet, ask an admin to publish them.",
         "payout bank reference": "Bank reference (optional)",
-        "terms save failed": "Could not save the Terms. Please try again."
+        "terms save failed": "Could not save the Terms. Please try again.",
+        "qr save blocked expired": "This QR is no longer valid. Upload a current receiving QR before saving."
     },
     es: {
         "user_login": "Inicia sesión para encontrar a tu trabajador",
@@ -2474,7 +2475,8 @@ const translations: Record<Language, Record<string, string>> = {
         "qr profile saved qr pending": "Perfil guardado. El QR de cobro todavía no se almacenó.",
         "qr save failed rules": "No se pudo guardar el QR de cobro. Si las nuevas reglas de Firestore aún no están publicadas, pedile a un admin que las publique.",
         "payout bank reference": "Referencia bancaria (opcional)",
-        "terms save failed": "No se pudieron guardar los Términos. Intentá de nuevo."
+        "terms save failed": "No se pudieron guardar los Términos. Intentá de nuevo.",
+        "qr save blocked expired": "Este QR ya no es válido. Subí un QR de cobro vigente antes de guardar."
     }
 };
 

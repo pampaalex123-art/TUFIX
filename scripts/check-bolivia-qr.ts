@@ -111,17 +111,22 @@ function checkPayloadRules() {
   assert(!expired.ok && expired.errors.includes('qr_expired'), 'a provided expiry in the past rejects the QR');
 
   const encodedWins = validateQrPayload({
+    payload: envelope,
+    providedExpiry: '2027-12-31',
+    now: new Date('2026-12-27T12:00:00Z'),
+  });
+  assert(encodedWins.ok, 'a future manual expiry is accepted when the payload has no encoded expiry');
+  const encodedDate = validateQrPayload({
     payload: JSON.stringify({ fechaVencimiento: '01/01/2020' }),
     providedExpiry: '2027-12-31',
     now: new Date('2026-12-27T12:00:00Z'),
   });
-  assert(!encodedWins.ok && encodedWins.expiry.present && encodedWins.expiry.source === 'payload', 'an encoded expiry cannot be overridden by a later manual date');
+  assert(!encodedDate.ok, 'plain JSON is not treated as a Bolivia bank QR');
+  assert(encodedDate.expiry.present && encodedDate.expiry.source === 'payload', 'an encoded expiry cannot be overridden by a later manual date');
 
-  const urlExpiry = validateQrPayload({
-    payload: 'bolivia-pay?fechaVencimiento=01/01/2020',
-    now: new Date('2026-12-27T12:00:00Z'),
-  });
-  assert(!urlExpiry.ok && urlExpiry.expiry.present, 'a URL-parameter expiry is honored when present');
+  assert(!validateQrPayload({ payload: 'hello world' }).ok, 'plain text QR payloads are rejected');
+  assert(!validateQrPayload({ payload: 'TUFIX|BOB|10.00|123|Worker|REF' }).ok, 'the old TUFIX placeholder QR format is rejected');
+  assert(validateQrPayload({ payload: 'U2FsdGVkX19ib2xpdmlhYmFua3FyYmxvYg==' }).ok, 'a long encoded bank blob remains accepted');
 
   const live = liveExpiryStatus({
     payload: envelope,
@@ -185,6 +190,12 @@ function checkRepoGuards() {
   assert(rules.includes('invoiceIdSetOnce'), 'job invoiceId cannot be retargeted after it is set');
   assert(rules.includes('payload.size() <= 4000'), 'QR payload size is limited');
   assert(rules.includes('invoiceMoneyUnchanged'), 'existing escrow invoice protections remain');
+  assert(rules.includes('jobCreateSafe'), 'job creation cannot start with confirmation or payout fields');
+  assert(rules.includes('invoiceJobIdSame'), 'invoice jobId is frozen after create');
+  assert(rules.includes("data.imageDataUrl.matches('^data:image/"), 'QR rules require an image data URL');
+  assert(source('lib/payments/payout.ts').includes('stripUndefined'), 'manual payout writes strip undefined Firestore fields');
+  assert(source('components/admin/AdminPayoutPanel.tsx').includes('!j.invoiceId'), 'payout queue requires a job invoiceId');
+  assert(source('App.tsx').includes("invoice.currency === 'BOB'"), 'Bolivia dispute release keeps the invoice held for manual payout');
 }
 
 async function main() {

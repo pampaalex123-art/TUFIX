@@ -71,11 +71,12 @@ export function canMarkHeldFromProvider(invoice: { status?: string }): {
 export function canApprovePayout(input: {
   invoiceStatus?: string;
   adminPayoutStatus?: string;
+  recoverProcessing?: boolean;
 }): { ok: true; alreadyApproved: boolean } | { ok: false; error: string } {
   if (input.adminPayoutStatus === 'approved') {
     return { ok: true, alreadyApproved: true };
   }
-  if (input.adminPayoutStatus === 'processing') {
+  if (input.adminPayoutStatus === 'processing' && !input.recoverProcessing) {
     return { ok: false, error: 'Payout is already being processed' };
   }
   if (input.invoiceStatus === 'released' || input.invoiceStatus === 'refunded' || input.invoiceStatus === 'partially_refunded') {

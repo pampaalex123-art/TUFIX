@@ -104,8 +104,7 @@ const PaymentQrUpload: React.FC<PaymentQrUploadProps> = ({ t, existing, disabled
           onChange={(event) => {
             const next = event.target.files?.[0] || null;
             setFile(next);
-            setExpiryDate('');
-            void runValidation(next, '');
+            void runValidation(next, expiryDate);
           }}
         />
       </label>

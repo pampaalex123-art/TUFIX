@@ -1987,8 +1987,14 @@ const AppInner: React.FC = () => {
 
       switch(fundAction) {
           case 'release_full':
-              newInvoiceStatus = 'released';
-              newTransactionStatus = 'released';
+              // Bolivia QR payouts stay held so the admin can record the manual transfer.
+              if (invoice.currency === 'BOB') {
+                newInvoiceStatus = invoice.status === 'held' ? 'held' : invoice.status;
+                newTransactionStatus = 'held';
+              } else {
+                newInvoiceStatus = 'released';
+                newTransactionStatus = 'released';
+              }
               break;
           case 'refund_full':
               newInvoiceStatus = 'refunded';
@@ -2012,7 +2018,9 @@ const AppInner: React.FC = () => {
         });
         await updateDoc(doc(db, 'invoices', invoice.id), {
           status: newInvoiceStatus,
-          releasedAt: now,
+          ...(newInvoiceStatus === 'released' || newInvoiceStatus === 'refunded' || newInvoiceStatus === 'partially_refunded'
+            ? { releasedAt: now }
+            : {}),
         });
         const relatedTx = transactions.find(t => t.invoiceId === invoice.id);
         if (relatedTx) {

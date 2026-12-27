@@ -10,6 +10,7 @@ import { shiftCalendarMonth, toLocalDateString } from '../../utils/time';
 import PaymentQrUpload from '../shared/PaymentQrUpload';
 import { auth } from '../../firebase';
 import { loadWorkerPaymentQr, saveWorkerPaymentQr, type StoredPaymentQr } from '../../lib/payments/qrStore';
+import { validateQrPayload } from '../../lib/payments/qrPayload';
 
 // --- Types & Constants ---
 const DAYS_OF_WEEK: DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -338,6 +339,12 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
     if (!uid || uid !== worker.id) {
       onSave(formData);
       showToast(t('qr worker auth required'), 'error');
+      return;
+    }
+    const liveCheck = validateQrPayload({ payload: pendingQr.payload, providedExpiry: pendingQr.providedExpiry });
+    if (!liveCheck.ok) {
+      onSave(formData);
+      showToast(t('qr save blocked expired'), 'warning');
       return;
     }
     try {

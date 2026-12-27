@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import PaymentQrUpload from '../shared/PaymentQrUpload';
 import { loadTufixReceivingQr, saveTufixReceivingQr, type StoredPaymentQr } from '../../lib/payments/qrStore';
+import { validateQrPayload } from '../../lib/payments/qrPayload';
 
 interface AdminCentralQrSettingsProps {
   t: (key: string, replacements?: Record<string, string | number>) => string;
@@ -45,6 +46,11 @@ const AdminCentralQrSettings: React.FC<AdminCentralQrSettingsProps> = ({ t }) =>
     }
     if (!pending?.imageDataUrl || !pending.payload) {
       setMessage(t('qr admin required'));
+      return;
+    }
+    const liveCheck = validateQrPayload({ payload: pending.payload, providedExpiry: pending.providedExpiry });
+    if (!liveCheck.ok) {
+      setMessage(t('qr save blocked expired'));
       return;
     }
     setSaving(true);

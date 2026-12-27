@@ -110,7 +110,23 @@ service cloud.firestore {
     function invoiceIdSetOnce() {
       let before = resource.data.keys().hasAny(['invoiceId']);
       let after = request.resource.data.keys().hasAny(['invoiceId']);
-      return !before || (after && resource.data.invoiceId == request.resource.data.invoiceId);
+      return (!before && (!after || request.auth.uid == resource.data.workerId))
+        || (before && after && resource.data.invoiceId == request.resource.data.invoiceId);
+    }
+
+    function jobCreateSafe() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['status'])
+        && data.status == 'pending'
+        && (!data.keys().hasAny(['client_confirmed']) || data.client_confirmed == false)
+        && (!data.keys().hasAny(['worker_confirmed']) || data.worker_confirmed == false)
+        && !data.keys().hasAny(['invoiceId', 'adminPayoutStatus', 'disputeId', 'adminPayoutResult']);
+    }
+
+    function invoiceJobIdSame() {
+      let before = resource.data.keys().hasAny(['jobId']);
+      let after = request.resource.data.keys().hasAny(['jobId']);
+      return before == after && (!before || resource.data.jobId == request.resource.data.jobId);
     }
 
     function isJobClient(data) {
@@ -159,7 +175,7 @@ service cloud.firestore {
     // Job documents store the client on `user.id` (and may also use userId/clientId).
     match /jobRequests/{jobId} {
       allow read: if isAuthenticated() && (isJobParty(resource.data) || isAdmin());
-      allow create: if isAuthenticated() && (isJobClient(request.resource.data) || isAdmin());
+      allow create: if isAuthenticated() && (isAdmin() || (isJobClient(request.resource.data) && jobCreateSafe()));
       allow update: if isAdmin() || (
         isAuthenticated()
         && isJobParty(resource.data)
@@ -211,6 +227,7 @@ service cloud.firestore {
         && invoiceStatusUnchanged()
         && invoiceMoneyUnchanged()
         && invoicePaymentFieldsUnchanged()
+        && invoiceJobIdSame()
       );
       allow delete: if isAdmin();
     }
@@ -294,6 +311,7 @@ service cloud.firestore {
         && data.imageDataUrl is string
         && data.imageDataUrl.size() > 0
         && data.imageDataUrl.size() <= 700000
+        && data.imageDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
         && data.payload is string
         && data.payload.size() > 0
         && data.payload.size() <= 4000

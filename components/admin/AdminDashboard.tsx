@@ -866,6 +866,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                         workers={workers}
                         users={users}
                         invoices={invoices}
+                        disputes={disputes}
                         t={t}
                     />
                 )}

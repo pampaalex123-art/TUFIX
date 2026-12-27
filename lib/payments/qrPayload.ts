@@ -209,7 +209,15 @@ export function classifyQrPayload(payload: string): QrPayloadFormat {
     return 'emv_bo';
   }
   if (isSimpleEnvelope(trimmed)) return 'simple_envelope';
-  return 'opaque_bo';
+  if (isEncodedBankPayload(trimmed)) return 'opaque_bo';
+  return 'rejected';
+}
+
+export function isEncodedBankPayload(payload: string): boolean {
+  const trimmed = payload.trim();
+  if (trimmed.startsWith('TUFIX|')) return false;
+  if (trimmed.length < 24 || /\s/.test(trimmed)) return false;
+  return /^[A-Za-z0-9+/=._-]+$/.test(trimmed);
 }
 
 export function resolveExpiry(input: {
