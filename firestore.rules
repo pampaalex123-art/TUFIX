@@ -96,6 +96,23 @@ service cloud.firestore {
       return before == after && (!before || resource.data.user.id == request.resource.data.user.id);
     }
 
+    function jobPayoutFieldsUnchanged() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['adminPayoutStatus', 'adminPayoutClaimedAt', 'adminReviewedAt', 'adminPayoutResult', 'workerAmount', 'tufixFee', 'payoutRecordedBy', 'payoutBankReference']);
+    }
+
+    function clientConfirmedUnchanged() {
+      let before = resource.data.keys().hasAny(['client_confirmed']);
+      let after = request.resource.data.keys().hasAny(['client_confirmed']);
+      return before == after && (!before || resource.data.client_confirmed == request.resource.data.client_confirmed);
+    }
+
+    function invoiceIdSetOnce() {
+      let before = resource.data.keys().hasAny(['invoiceId']);
+      let after = request.resource.data.keys().hasAny(['invoiceId']);
+      return !before || (after && resource.data.invoiceId == request.resource.data.invoiceId);
+    }
+
     function isJobClient(data) {
       return (data.keys().hasAny(['userId']) && data.userId == request.auth.uid)
         || (data.keys().hasAny(['clientId']) && data.clientId == request.auth.uid)
@@ -150,6 +167,9 @@ service cloud.firestore {
         && clientIdSame()
         && userIdSame()
         && nestedUserIdSame()
+        && jobPayoutFieldsUnchanged()
+        && clientConfirmedUnchanged()
+        && invoiceIdSetOnce()
       );
       allow delete: if isAdmin();
     }
@@ -267,17 +287,35 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    function qrRecordOk() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['ownerId', 'imageDataUrl', 'payload', 'qrChecksum', 'paymentCrc', 'expiry', 'providedExpiry', 'updatedAt', 'updatedBy'])
+        && data.ownerId is string
+        && data.imageDataUrl is string
+        && data.imageDataUrl.size() > 0
+        && data.imageDataUrl.size() <= 700000
+        && data.payload is string
+        && data.payload.size() > 0
+        && data.payload.size() <= 4000
+        && data.qrChecksum == 'valid'
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 40;
+    }
+
+    // Central receiving QR is readable by signed-in clients who need to pay.
+    // It is not stored in systemConfig, so Terms saves cannot delete it.
+    match /tufixPaymentConfig/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() && qrRecordOk() && !request.resource.data.keys().hasAny(['updatedBy']);
+    }
+
     // Worker receiving-QR images are private payout details.
     // Only the worker who owns the document, or an admin, may read or replace it.
-    // Clients pay TUFIX's central QR in systemConfig/tufixReceivingQr instead.
     match /workerPaymentQr/{workerId} {
       allow read: if isOwner(workerId) || isAdmin();
       allow create, update: if (isOwner(workerId) || isAdmin())
         && request.resource.data.ownerId == workerId
-        && request.resource.data.imageDataUrl is string
-        && request.resource.data.imageDataUrl.size() < 900000
-        && request.resource.data.payload is string
-        && request.resource.data.qrChecksum == 'valid';
+        && qrRecordOk();
       allow delete: if isOwner(workerId) || isAdmin();
     }
 

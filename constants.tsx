@@ -17,6 +17,7 @@ export {
   standardPlatformFee,
   calculateInvoiceTotals,
   splitPayout,
+  splitPayoutFromInvoice,
   marketplaceFee,
   shouldShowLaunchPromo,
 } from './utils/platformFee';

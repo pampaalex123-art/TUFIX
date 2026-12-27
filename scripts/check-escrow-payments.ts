@@ -10,7 +10,7 @@ import { handleStripeWebhook } from '../lib/payments/stripeWebhook';
 import { handleMercadoPagoCreatePreference } from '../lib/payments/mercadoPagoPreference';
 import { handleMercadoPagoWebhook } from '../lib/payments/mercadoPagoWebhook';
 import { handleEscrowAction } from '../lib/payments/escrowHandler';
-import { handleApprovePayout } from '../lib/payments/payout';
+import { handleApprovePayout, invoiceBelongsToJob } from '../lib/payments/payout';
 import { chargeFromInvoice, stripeUnitAmount } from '../lib/payments/amounts';
 import { DEFAULT_PAYMENT_CURRENCY, resolvePaymentCurrency } from '../lib/payments/currency';
 import {
@@ -421,6 +421,51 @@ async function checkPayout() {
   }) as never, second as never, deps);
   assert(second.statusCode === 200 && transfers === 1, 'retrying approval does not pay twice');
   assert((second.body as { idempotent?: boolean }).idempotent === true, 'second approval is marked idempotent');
+
+  let manualTransfers = 0;
+  let recorded: { recordedBy?: string; bankReference?: string } | null = null;
+  const manualDeps = {
+    ...deps,
+    claimApproval: async () => ({
+      kind: 'claimed' as const,
+      invoiceId: 'inv-1',
+      workerId: 'worker-1',
+      total: 100,
+      currency: 'BOB',
+      workerAmount: 100,
+      tufixFee: 0,
+    }),
+    transferToWorker: async () => {
+      manualTransfers += 1;
+      return { automatic: true, transferId: 'should-not-run' };
+    },
+    finalizeApproval: async (input: { recordedBy: string; bankReference?: string }) => {
+      recorded = input;
+    },
+  };
+  const manual = mockRes();
+  await handleApprovePayout(mockReq({
+    headers: { authorization: 'Bearer admin' },
+    body: { jobId: 'job-1', action: 'record_manual', bankReference: 'BNB-123' },
+  }) as never, manual as never, manualDeps);
+  assert(manual.statusCode === 200 && manualTransfers === 0, 'recording a manual payout never starts an automatic transfer');
+  assert(recorded?.recordedBy === 'admin-1' && recorded?.bankReference === 'BNB-123', 'manual payout records the admin and bank reference');
+  assert(invoiceBelongsToJob({
+    jobId: 'job-1',
+    jobInvoiceId: 'inv-1',
+    jobWorkerId: 'worker-1',
+    invoiceId: 'inv-1',
+    invoiceJobId: 'job-1',
+    invoiceWorkerId: 'worker-1',
+  }), 'matching invoice and job pass the ownership check');
+  assert(!invoiceBelongsToJob({
+    jobId: 'job-1',
+    jobInvoiceId: 'inv-other',
+    jobWorkerId: 'worker-1',
+    invoiceId: 'inv-other',
+    invoiceJobId: 'job-2',
+    invoiceWorkerId: 'worker-1',
+  }), 'an invoice from another job is rejected');
 }
 
 function walkApi(dir: string, files: string[] = []): string[] {

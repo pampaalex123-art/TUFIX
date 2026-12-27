@@ -778,9 +778,18 @@ const AppInner: React.FC = () => {
     sessionFilters.disputes.value,
     sessionFilters.disputes.queryType,
   );
-  const [termsContentArr, setTermsContentArr] = useFirestoreCollection<{id: string, termsContent: string}>('systemConfig', [{id: 'termsAndServices', termsContent: 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.'}]);
-  const termsContent = termsContentArr[0]?.termsContent || '';
-  const setTermsContent = (newContent: string) => setTermsContentArr([{id: 'termsAndServices', termsContent: newContent}]);
+  const defaultTermsContent = 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.';
+  const [termsContent, setTermsContent] = useState(defaultTermsContent);
+  useEffect(() => {
+    const termsRef = doc(db, 'systemConfig', 'termsAndServices');
+    const unsubscribe = onSnapshot(termsRef, (snapshot) => {
+      const next = snapshot.data()?.termsContent;
+      if (typeof next === 'string' && next.trim()) setTermsContent(next);
+    }, () => {
+      setTermsContent(defaultTermsContent);
+    });
+    return () => unsubscribe();
+  }, []);
 
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
   const [homeResetKey, setHomeResetKey] = useState(0);
@@ -2063,8 +2072,15 @@ const AppInner: React.FC = () => {
     }
   };
 
-  const handleSaveTerms = (newContent: string) => {
+  const handleSaveTerms = async (newContent: string) => {
     setTermsContent(newContent);
+    try {
+      await setDoc(doc(db, 'systemConfig', 'termsAndServices'), { termsContent: newContent }, { merge: true });
+    } catch (error) {
+      console.error('Failed to save terms:', error);
+      showToast(t('terms save failed'), 'error');
+      return;
+    }
     setView({ screen: 'ADMIN_DASHBOARD' });
     showToast(t('terms and services updated successfully'), 'success');
   };

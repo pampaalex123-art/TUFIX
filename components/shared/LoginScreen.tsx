@@ -1032,7 +1032,17 @@ const translations: Record<Language, Record<string, string>> = {
         "qr pending invoice note": "The invoice stays pending until verification.",
         "qr success title": "Payment recorded",
         "qr success body": "Your payment of Bs. {amount} was recorded. TUFIX will verify the transfer and continue the process.",
-        "qr success keep reference": "Keep this number in case you need it"
+        "qr success keep reference": "Keep this number in case you need it",
+        "qr error stored_image_unreadable": "The saved QR image could not be scanned again after compression.",
+        "qr error unrelated_qr": "This QR is not a payment code. Upload a bank or wallet receiving QR.",
+        "qr error unsupported_qr": "This QR format is not a supported Bolivia payment code.",
+        "qr error foreign_emv": "This EMV QR is not a Bolivia BO / 068 payment code.",
+        "qr expiry unreadable": "Expiry could not be read from this encrypted QR.",
+        "qr central rollout": "TUFIX has not published its receiving QR yet. Payments stay closed until an admin uploads the real central QR. No placeholder QR is shown.",
+        "qr profile saved qr pending": "Profile saved. The receiving QR was not stored yet.",
+        "qr save failed rules": "The receiving QR could not be saved. If the new Firestore rules are not published yet, ask an admin to publish them.",
+        "payout bank reference": "Bank reference (optional)",
+        "terms save failed": "Could not save the Terms. Please try again."
     },
     es: {
         "user_login": "Inicia sesión para encontrar a tu trabajador",
@@ -2454,7 +2464,17 @@ const translations: Record<Language, Record<string, string>> = {
         "qr pending invoice note": "La factura sigue pendiente hasta la verificación.",
         "qr success title": "Pago registrado",
         "qr success body": "Tu pago de Bs. {amount} fue registrado. TUFIX verificará la transferencia y continuará con el proceso.",
-        "qr success keep reference": "Guardá este número por si lo necesitás"
+        "qr success keep reference": "Guardá este número por si lo necesitás",
+        "qr error stored_image_unreadable": "No se pudo volver a escanear la imagen guardada del QR después de comprimirla.",
+        "qr error unrelated_qr": "Este QR no es un código de pago. Subí un QR de cobro de banco o billetera.",
+        "qr error unsupported_qr": "Este formato de QR no es un código de pago de Bolivia admitido.",
+        "qr error foreign_emv": "Este QR EMV no es un código de pago de Bolivia BO / 068.",
+        "qr expiry unreadable": "No se pudo leer el vencimiento de este QR cifrado.",
+        "qr central rollout": "TUFIX todavía no publicó su QR de cobro. Los pagos quedan cerrados hasta que un admin suba el QR central real. No se muestra un QR de relleno.",
+        "qr profile saved qr pending": "Perfil guardado. El QR de cobro todavía no se almacenó.",
+        "qr save failed rules": "No se pudo guardar el QR de cobro. Si las nuevas reglas de Firestore aún no están publicadas, pedile a un admin que las publique.",
+        "payout bank reference": "Referencia bancaria (opcional)",
+        "terms save failed": "No se pudieron guardar los Términos. Intentá de nuevo."
     }
 };
 

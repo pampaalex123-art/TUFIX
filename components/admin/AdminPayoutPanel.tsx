@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { JobRequest, Worker, User, Invoice } from '../../types';
-import { LAUNCH_PROMO_WAIVE_PLATFORM_FEE, formatCurrency, splitPayout } from '../../constants';
+import { formatCurrency, splitPayoutFromInvoice } from '../../constants';
+import { liveExpiryStatus } from '../../lib/payments/qrPayload';
 import { WaivedFeeAmount } from '../shared/PlatformFeeLine';
 import { apiUrl } from '../../utils/api';
 import { downloadDataUrl } from '../../lib/payments/qrImage';
@@ -19,10 +20,12 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
   const [results, setResults] = useState<Record<string, string>>({});
   const [qrByWorker, setQrByWorker] = useState<Record<string, StoredPaymentQr | null>>({});
 
-  const pendingPayouts = (jobs ?? []).filter(j =>
-    j.client_confirmed && j.worker_confirmed &&
-    (!(j as any).adminPayoutStatus || (j as any).adminPayoutStatus === 'pending')
-  );
+  const pendingPayouts = (jobs ?? []).filter(j => {
+    if (!j.client_confirmed || !j.worker_confirmed) return false;
+    if ((j as any).adminPayoutStatus && (j as any).adminPayoutStatus !== 'pending') return false;
+    const invoice = invoices.find(i => i.jobId === j.id && (!j.invoiceId || i.id === j.invoiceId));
+    return Boolean(invoice && invoice.status === 'held' && invoice.jobId === j.id);
+  });
 
   const approvedPayouts = (jobs ?? []).filter(j => (j as any).adminPayoutStatus === 'approved');
   const rejectedPayouts = (jobs ?? []).filter(j => (j as any).adminPayoutStatus === 'rejected');
@@ -31,7 +34,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
     return pendingPayouts.reduce((acc, job) => {
       const invoice = invoices.find(i => i.jobId === job.id);
       if (!invoice) return acc;
-      const split = splitPayout(invoice.total);
+      const split = splitPayoutFromInvoice(invoice.total, invoice.platformFee);
       acc.gross += invoice.total;
       acc.net += split.workerAmount;
       acc.fee += split.tufixFee;
@@ -61,9 +64,10 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
   }, [pendingPayouts.map(job => job.workerId).join('|')]);
 
   const getWorker = (id: string) => (workers ?? []).find(w => w.id === id);
-  const getInvoice = (job: JobRequest) => invoices.find(i => i.jobId === job.id);
+  const getInvoice = (job: JobRequest) => invoices.find(i => i.jobId === job.id && (!job.invoiceId || i.id === job.invoiceId));
+  const [bankRefs, setBankRefs] = useState<Record<string, string>>({});
 
-  const handleAction = async (jobId: string, action: 'approve' | 'reject') => {
+  const handleAction = async (jobId: string, action: 'record_manual' | 'reject') => {
     setLoading(jobId + action);
     try {
       const { auth } = await import('../../firebase');
@@ -74,7 +78,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${idToken}`,
         },
-        body: JSON.stringify({ jobId, action }),
+        body: JSON.stringify({ jobId, action, bankReference: bankRefs[jobId] || '' }),
       });
 
       const data = await response.json();
@@ -82,7 +86,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
 
       setResults(prev => ({
         ...prev,
-        [jobId]: action === 'approve'
+        [jobId]: action === 'record_manual'
           ? t('payout approved result', { workerAmount: data.workerAmount, tufixFee: data.tufixFee })
           : t('payout rejected result')
       }));
@@ -96,11 +100,13 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
   const JobCard = ({ job, showActions }: { job: JobRequest; showActions: boolean }) => {
     const worker = getWorker(job.workerId);
     const invoice = getInvoice(job);
-    const split = invoice ? splitPayout(invoice.total) : { workerAmount: 0, tufixFee: 0 };
+    const split = invoice ? splitPayoutFromInvoice(invoice.total, invoice.platformFee) : { workerAmount: 0, tufixFee: 0 };
     const workerAmount = split.workerAmount;
     const tufixFee = split.tufixFee;
+    const feeWaived = Boolean(invoice && !(invoice.platformFee > 0));
     const standardTufixFee = invoice ? Math.round(invoice.total * 0.1 * 100) / 100 : 0;
     const workerQr = qrByWorker[job.workerId];
+    const liveExpiry = workerQr ? liveExpiryStatus(workerQr) : null;
 
     return (
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
@@ -136,12 +142,12 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
         {invoice && (
           <div className="bg-gray-50 rounded-xl p-3 flex justify-between text-sm">
             <div>
-              <p className="text-gray-400 text-xs">{LAUNCH_PROMO_WAIVE_PLATFORM_FEE ? t('payout worker receives promo') : t('payout worker receives standard')}</p>
+              <p className="text-gray-400 text-xs">{feeWaived ? t('payout worker receives promo') : t('payout worker receives standard')}</p>
               <p className="font-bold text-green-600">{formatCurrency(workerAmount, invoice.currency)}</p>
             </div>
             <div className="text-right">
               <p className="text-gray-400 text-xs">{t('payout tufix fee')}</p>
-              {LAUNCH_PROMO_WAIVE_PLATFORM_FEE ? (
+              {feeWaived ? (
                 <WaivedFeeAmount
                   currency={invoice.currency}
                   standardFee={standardTufixFee}
@@ -161,11 +167,21 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
             <>
               <img src={workerQr.imageDataUrl} alt={t('qr preview alt')} className="w-36 h-36 object-contain mx-auto bg-white border rounded-lg" />
               <p className="text-xs text-slate-600">{t('payout manual transfer hint', { amount: invoice ? formatCurrency(workerAmount, invoice.currency) : String(workerAmount) })}</p>
-              {workerQr.expiry?.present ? (
-                <p className="text-xs text-slate-500">{workerQr.expiry.expired ? t('qr expiry expired', { date: workerQr.expiry.value }) : t('qr expiry valid', { date: workerQr.expiry.value })}</p>
+              {liveExpiry?.present ? (
+                <p className="text-xs text-slate-500">{liveExpiry.expired ? t('qr expiry expired', { date: liveExpiry.value }) : t('qr expiry valid', { date: liveExpiry.value })}</p>
               ) : (
-                <p className="text-xs text-slate-500">{t('qr expiry not found')}</p>
+                <p className="text-xs text-slate-500">{liveExpiry && !liveExpiry.present && liveExpiry.readable === false ? t('qr expiry unreadable') : t('qr expiry not found')}</p>
               )}
+              <label className="block text-xs text-slate-600">
+                {t('payout bank reference')}
+                <input
+                  type="text"
+                  value={bankRefs[job.id] || ''}
+                  onChange={(event) => setBankRefs(prev => ({ ...prev, [job.id]: event.target.value }))}
+                  className="mt-1 block w-full p-2 border border-slate-200 rounded-lg text-sm"
+                  maxLength={80}
+                />
+              </label>
               <button
                 type="button"
                 onClick={() => downloadDataUrl(workerQr.imageDataUrl, `worker-qr-${job.workerId.slice(-6)}.jpg`)}
@@ -195,11 +211,11 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
               {loading === job.id + 'reject' ? '...' : t('payout reject')}
             </button>
             <button
-              onClick={() => handleAction(job.id, 'approve')}
+              onClick={() => handleAction(job.id, 'record_manual')}
               disabled={loading !== null}
               className="flex-1 py-2 rounded-xl bg-green-600 text-white font-bold text-sm hover:bg-green-700 disabled:opacity-50 transition"
             >
-              {loading === job.id + 'approve' ? '...' : t('payout approve manual')}
+              {loading === job.id + 'record_manual' ? '...' : t('payout approve manual')}
             </button>
           </div>
         )}

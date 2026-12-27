@@ -58,7 +58,6 @@ const AdminCentralQrSettings: React.FC<AdminCentralQrSettingsProps> = ({ t }) =>
         expiry: pending.expiry,
         providedExpiry: pending.providedExpiry,
         updatedAt: new Date().toISOString(),
-        updatedBy: uid,
       };
       await saveTufixReceivingQr(record);
       setExisting(record);

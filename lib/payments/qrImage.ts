@@ -39,6 +39,8 @@ async function rasterize(src: string): Promise<{
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas_unavailable');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(image, 0, 0, width, height);
   return {
     imageData: ctx.getImageData(0, 0, width, height),
@@ -49,6 +51,10 @@ async function rasterize(src: string): Promise<{
 export async function decodeQrFromImageSource(src: string): Promise<DecodedQrImage | null> {
   const { imageData } = await rasterize(src);
   return decodeQrFromRgba(imageData.data, imageData.width, imageData.height);
+}
+
+async function decodeStoredImage(dataUrl: string): Promise<DecodedQrImage | null> {
+  return decodeQrFromImageSource(dataUrl);
 }
 
 export async function validateQrImageFile(
@@ -62,9 +68,10 @@ export async function validateQrImageFile(
       scannable: false,
       qrChecksum: 'invalid',
       payload: '',
+      format: 'rejected',
       looksLikeEmv: false,
       paymentCrc: 'not_present',
-      expiry: { present: false },
+      expiry: { present: false, readable: true },
       errors: ['not_an_image'],
       notes: [],
       imageDataUrl: null,
@@ -84,26 +91,33 @@ export async function validateQrImageFile(
         scannable: false,
         qrChecksum: 'invalid',
         payload: '',
+        format: 'rejected',
         looksLikeEmv: false,
         paymentCrc: 'not_present',
-        expiry: { present: false },
+        expiry: { present: false, readable: true },
         errors: [...errors, 'qr_not_scannable'],
         notes: [],
         imageDataUrl: dataUrl,
       };
     }
+
+    const stored = await decodeStoredImage(dataUrl);
+    if (!stored || stored.payload !== decoded.payload) {
+      errors.push('stored_image_unreadable');
+    }
+    if (dataUrl.length > MAX_STORED_QR_CHARS) errors.push('stored_image_too_large');
+
     const payloadCheck = validateQrPayload({
       payload: decoded.payload,
       providedExpiry,
     });
-    if (dataUrl.length > MAX_STORED_QR_CHARS) errors.push('stored_image_too_large');
     return {
       ...payloadCheck,
       ok: payloadCheck.ok && errors.length === 0,
       scannable: true,
       qrChecksum: 'valid',
       errors: [...errors, ...payloadCheck.errors],
-      notes: ['qr_checksum_valid', ...payloadCheck.notes],
+      notes: ['qr_checksum_valid', 'stored_image_rescanned', ...payloadCheck.notes],
       imageDataUrl: dataUrl,
     };
   } catch {
@@ -112,9 +126,10 @@ export async function validateQrImageFile(
       scannable: false,
       qrChecksum: 'invalid',
       payload: '',
+      format: 'rejected',
       looksLikeEmv: false,
       paymentCrc: 'not_present',
-      expiry: { present: false },
+      expiry: { present: false, readable: true },
       errors: [...errors, 'unreadable_image'],
       notes: [],
       imageDataUrl: null,

@@ -9,7 +9,7 @@ import { documentIdOrNull } from '../../utils/firestoreSafe';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 import { downloadDataUrl } from '../../lib/payments/qrImage';
 import { loadTufixReceivingQr, type StoredPaymentQr } from '../../lib/payments/qrStore';
-import { validateQrPayload } from '../../lib/payments/qrPayload';
+import { liveExpiryStatus, validateQrPayload } from '../../lib/payments/qrPayload';
 
 interface BoliviaPaymentModalProps {
   invoice: Invoice;
@@ -42,7 +42,8 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
 
   const amount = invoice.total;
   const reference = `TUFIX-${invoice.jobId?.slice(-6) || invoice.id.slice(-6)}`;
-  const qrExpiredOnFile = Boolean(centralQr?.expiry?.present && centralQr.expiry.expired);
+  const liveExpiry = centralQr ? liveExpiryStatus(centralQr) : { present: false as const, readable: true };
+  const qrExpiredOnFile = Boolean(liveExpiry.present && liveExpiry.expired);
   const payloadCheck = centralQr?.payload
     ? validateQrPayload({ payload: centralQr.payload, providedExpiry: centralQr.providedExpiry })
     : null;
@@ -56,7 +57,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
       .then((record) => {
         if (cancelled) return;
         setCentralQr(record);
-        setQrLoadError(record?.imageDataUrl ? null : t('qr central missing'));
+        setQrLoadError(record?.imageDataUrl ? null : t('qr central rollout'));
       })
       .catch(() => {
         if (!cancelled) setQrLoadError(t('qr central load failed'));
@@ -127,7 +128,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
       return;
     }
     if (!qrReady) {
-      setSubmitError(t('qr central missing'));
+      setSubmitError(t('qr central rollout'));
       return;
     }
     setSubmitting(true);
@@ -212,7 +213,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
                   className="w-56 h-56 mx-auto object-contain"
                 />
               ) : (
-                <p className="text-sm text-red-600 text-center px-4">{qrLoadError || t('qr central missing')}</p>
+                <p className="text-sm text-red-600 text-center px-4">{qrLoadError || t('qr central rollout')}</p>
               )}
             </div>
 

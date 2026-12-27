@@ -39,7 +39,7 @@ const PaymentQrUpload: React.FC<PaymentQrUploadProps> = ({ t, existing, disabled
       if (existing?.imageDataUrl && existing.payload) {
         const payloadCheck = validateQrPayload({
           payload: existing.payload,
-          providedExpiry: nextExpiry || existing.providedExpiry,
+          providedExpiry: nextExpiry || null,
         });
         setStatus({
           ...payloadCheck,
@@ -54,7 +54,7 @@ const PaymentQrUpload: React.FC<PaymentQrUploadProps> = ({ t, existing, disabled
             payload: existing.payload,
             paymentCrc: payloadCheck.paymentCrc,
             expiry: payloadCheck.expiry,
-            providedExpiry: nextExpiry || existing.providedExpiry,
+            providedExpiry: nextExpiry || null,
           });
         } else {
           onValidated(null);
@@ -104,7 +104,8 @@ const PaymentQrUpload: React.FC<PaymentQrUploadProps> = ({ t, existing, disabled
           onChange={(event) => {
             const next = event.target.files?.[0] || null;
             setFile(next);
-            void runValidation(next, expiryDate);
+            setExpiryDate('');
+            void runValidation(next, '');
           }}
         />
       </label>
@@ -136,7 +137,7 @@ const PaymentQrUpload: React.FC<PaymentQrUploadProps> = ({ t, existing, disabled
           {status.expiry.present ? (
             <p>{status.expiry.expired ? t('qr expiry expired', { date: status.expiry.value }) : t('qr expiry valid', { date: status.expiry.value })}</p>
           ) : (
-            status.scannable && <p>{t('qr expiry not found')}</p>
+            status.scannable && <p>{!status.expiry.present && status.expiry.readable === false ? t('qr expiry unreadable') : t('qr expiry not found')}</p>
           )}
           {status.errors.map((code) => (
             <p key={code}>{errorLabel(code, t)}</p>

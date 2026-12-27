@@ -325,40 +325,42 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
     e.preventDefault();
     setQrSaveError(null);
     const qrSelected = !!(formData.paymentMethods as any)?.qr;
-    if (qrSelected) {
-      if (!pendingQr?.imageDataUrl || !pendingQr.payload) {
-        setQrSaveError(t('qr worker required'));
-        showToast(t('qr worker required'), 'error');
-        return;
-      }
-      const uid = auth.currentUser?.uid;
-      if (!uid || uid !== worker.id) {
-        setQrSaveError(t('qr worker auth required'));
-        showToast(t('qr worker auth required'), 'error');
-        return;
-      }
-      try {
-        const record: StoredPaymentQr = {
-          ownerId: worker.id,
-          imageDataUrl: pendingQr.imageDataUrl,
-          payload: pendingQr.payload,
-          qrChecksum: 'valid',
-          paymentCrc: pendingQr.paymentCrc,
-          expiry: pendingQr.expiry,
-          providedExpiry: pendingQr.providedExpiry,
-          updatedAt: new Date().toISOString(),
-          updatedBy: uid,
-        };
-        await saveWorkerPaymentQr(worker.id, record);
-        setExistingQr(record);
-      } catch (error: any) {
-        const message = error?.message || t('qr save failed');
-        setQrSaveError(message);
-        showToast(message, 'error');
-        return;
-      }
+    if (!qrSelected) {
+      onSave(formData);
+      return;
     }
-    onSave(formData);
+    if (!pendingQr?.imageDataUrl || !pendingQr.payload) {
+      onSave(formData);
+      showToast(t('qr profile saved qr pending'), 'warning');
+      return;
+    }
+    const uid = auth.currentUser?.uid;
+    if (!uid || uid !== worker.id) {
+      onSave(formData);
+      showToast(t('qr worker auth required'), 'error');
+      return;
+    }
+    try {
+      const record: StoredPaymentQr = {
+        ownerId: worker.id,
+        imageDataUrl: pendingQr.imageDataUrl,
+        payload: pendingQr.payload,
+        qrChecksum: 'valid',
+        paymentCrc: pendingQr.paymentCrc,
+        expiry: pendingQr.expiry,
+        providedExpiry: pendingQr.providedExpiry,
+        updatedAt: new Date().toISOString(),
+        updatedBy: uid,
+      };
+      await saveWorkerPaymentQr(worker.id, record);
+      setExistingQr(record);
+      onSave(formData);
+    } catch (error: any) {
+      const message = error?.message || t('qr save failed');
+      setQrSaveError(`${t('qr save failed rules')} ${message}`);
+      onSave(formData);
+      showToast(t('qr profile saved qr pending'), 'warning');
+    }
   };
 
   return (
