@@ -93,12 +93,20 @@ export function splitPayout(
   total: number,
   waivePlatformFee: boolean = LAUNCH_PROMO_WAIVE_PLATFORM_FEE
 ): { workerAmount: number; tufixFee: number } {
+  const totalCents = Math.round(total * 100);
   if (waivePlatformFee) {
-    return { workerAmount: Math.round(total * 100) / 100, tufixFee: 0 };
+    return { workerAmount: totalCents / 100, tufixFee: 0 };
   }
-  const tufixFee = Math.round(total * 0.1 * 100) / 100;
-  const workerAmount = Math.round(total * 0.9 * 100) / 100;
-  return { workerAmount, tufixFee };
+  const feeCents = Math.round(totalCents * 0.1);
+  return { workerAmount: (totalCents - feeCents) / 100, tufixFee: feeCents / 100 };
+}
+
+/** Use the fee stored on the invoice, not the current promo flag. */
+export function splitPayoutFromInvoice(
+  total: number,
+  platformFee: number,
+): { workerAmount: number; tufixFee: number } {
+  return splitPayout(total, !(platformFee > 0));
 }
 
 /**
