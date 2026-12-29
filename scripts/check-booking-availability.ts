@@ -1,0 +1,255 @@
+/**
+ * Booking availability, busy slots, Bolivia date handling, and location fallback.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { handleSendNotification } from '../api/notifications/send';
+import {
+  busyTimesFromJobs,
+  publicBusySlotResponse,
+} from '../lib/booking/busySlots';
+import {
+  isPlaceholderLocation,
+  locationFallbackFromProfile,
+  shouldApplyAutofillAddress,
+  usableSavedAddress,
+} from '../utils/bookingLocation';
+import { classifySlotsForDate } from '../utils/bookingSlots';
+import {
+  calendarDateFromYmd,
+  generateSlotsForDate,
+  isSlotPastOnMarketDate,
+  marketDateString,
+  toLocalDateString,
+} from '../utils/time';
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const source = (relative: string) => readFileSync(path.join(root, relative), 'utf8');
+
+function walkApi(dir: string, files: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkApi(full, files);
+    else if (entry.name.endsWith('.ts')) files.push(full);
+  }
+  return files;
+}
+
+function mockRes() {
+  return {
+    statusCode: 200,
+    headers: {} as Record<string, string | number>,
+    body: undefined as unknown,
+    setHeader(name: string, value: string | number) {
+      this.headers[name] = value;
+      return this;
+    },
+    status(code: number) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload: unknown) {
+      this.body = payload;
+      return this;
+    },
+    end() {
+      return this;
+    },
+  };
+}
+
+function mockReq(partial: { method?: string; headers?: Record<string, string>; body?: unknown }) {
+  return {
+    method: partial.method || 'POST',
+    headers: partial.headers || {},
+    body: partial.body,
+    query: {},
+  };
+}
+
+function sameSlots(actual: string[], expected: string[], label: string) {
+  assert(actual.join(',') === expected.join(','), `${label}: expected [${expected.join(', ')}] got [${actual.join(', ')}]`);
+}
+
+function checkSlotGeneration() {
+  const week = {
+    Sunday: null,
+    Monday: { start: '09:00', end: '12:00' },
+    Tuesday: { start: '14:00', end: '16:00' },
+    Wednesday: null,
+    Thursday: null,
+    Friday: null,
+    Saturday: null,
+  };
+  const monday = calendarDateFromYmd('2026-12-21');
+  const tuesday = calendarDateFromYmd('2026-12-22');
+  assert(monday && tuesday, 'calendar dates parse from YYYY-MM-DD');
+  sameSlots(generateSlotsForDate(week, undefined, monday!), ['09:00', '10:00', '11:00'], 'Monday uses Monday hours');
+  sameSlots(generateSlotsForDate(week, undefined, tuesday!), ['14:00', '15:00'], 'Tuesday uses Tuesday hours');
+
+  const override = { '2026-12-21': { start: '08:00', end: '10:00' } };
+  sameSlots(generateSlotsForDate(week, override, monday!), ['08:00', '09:00'], 'date override replaces weekly hours');
+
+  const dayOff = { '2026-12-21': null };
+  sameSlots(generateSlotsForDate(week, dayOff, monday!), [], 'explicit day off has no slots');
+
+  sameSlots(generateSlotsForDate(undefined, undefined, monday!), [], 'missing availability does not crash');
+  sameSlots(generateSlotsForDate({} as never, undefined, monday!), [], 'empty availability does not crash');
+}
+
+function checkTimezoneAndWeekday() {
+  const utcMidnight = new Date('2026-12-21');
+  const localMonday = calendarDateFromYmd('2026-12-21');
+  assert(localMonday, 'YYYY-MM-DD parses');
+  assert(toLocalDateString(localMonday!) === '2026-12-21', 'calendar helper keeps the written day');
+  if (utcMidnight.getTimezoneOffset() > 0) {
+    assert(utcMidnight.getDay() !== localMonday!.getDay() || toLocalDateString(utcMidnight) !== '2026-12-21', 'UTC ISO parse can shift the local weekday');
+  }
+  assert(localMonday!.getDay() === 1, '2026-12-21 is Monday on the local calendar');
+
+  const boliviaEvening = new Date('2026-12-29T02:30:00.000Z'); // 22:30 on Dec 28 in America/La_Paz
+  assert(marketDateString(boliviaEvening) === '2026-12-28', 'market date uses America/La_Paz, not UTC');
+
+  const todayInLaPaz = calendarDateFromYmd('2026-12-28')!;
+  assert(isSlotPastOnMarketDate(todayInLaPaz, '21:00', boliviaEvening), 'past evening slots in La Paz cannot be booked');
+  assert(!isSlotPastOnMarketDate(todayInLaPaz, '23:00', boliviaEvening), 'later slots the same Bolivia day stay open');
+}
+
+function checkBusySlots() {
+  const jobs = [
+    { date: '2026-12-21', time: '09:00', status: 'pending', user: { name: 'Secret Client' }, location: 'Hidden street' },
+    { date: '2026-12-21', time: '10:00', status: 'accepted' },
+    { date: '2026-12-21', time: '11:00', status: 'cancelled' },
+    { date: '2026-12-22', time: '14:00', status: 'in_progress' },
+    { date: '2026-12-21', time: '09:00', status: 'worker_completed' },
+  ];
+  sameSlots(busyTimesFromJobs(jobs, '2026-12-21'), ['09:00', '10:00'], 'busy times keep active bookings only');
+  const payload = publicBusySlotResponse('2026-12-21', ['09:00', '10:00'], '09:00');
+  assert(payload.slotFree === false, 'requested busy slot is not free');
+  assert(!JSON.stringify(payload).includes('Secret'), 'busy payload does not include client identity');
+  assert(!JSON.stringify(payload).includes('Hidden'), 'busy payload does not include addresses');
+  assert(Object.keys(payload).sort().join(',') === 'busyTimes,date,slotFree', 'busy payload only exposes date, times, and slotFree');
+
+  const monday = calendarDateFromYmd('2026-12-21')!;
+  const week = {
+    Sunday: null,
+    Monday: { start: '09:00', end: '12:00' },
+    Tuesday: null,
+    Wednesday: null,
+    Thursday: null,
+    Friday: null,
+    Saturday: null,
+  };
+  const classified = classifySlotsForDate({
+    availability: week,
+    overrides: undefined,
+    date: monday,
+    busyTimes: ['10:00'],
+    now: new Date('2026-12-20T15:00:00.000Z'),
+  });
+  assert(classified.map((slot) => slot.time).join(',') === '09:00,10:00,11:00', 'classified slots match the worker schedule');
+  assert(classified.find((slot) => slot.time === '10:00')?.status === 'busy', 'booked hour is busy');
+  assert(classified.find((slot) => slot.time === '09:00')?.status === 'available', 'open hour stays available');
+}
+
+function checkLocationFallback() {
+  assert(isPlaceholderLocation('New city'), 'New city is a placeholder');
+  assert(isPlaceholderLocation('New City, NC'), 'legacy New City, NC is a placeholder');
+  assert(isPlaceholderLocation(''), 'empty location is a placeholder');
+  assert(!isPlaceholderLocation('Equipetrol, Santa Cruz'), 'a real address is kept');
+  assert(usableSavedAddress('New city') === '', 'placeholder saved address is discarded');
+  assert(usableSavedAddress('Av. San Martín, Santa Cruz') === 'Av. San Martín, Santa Cruz', 'real saved address is kept');
+
+  const empty = locationFallbackFromProfile({ location: 'New city', coordinates: undefined });
+  assert(empty.source === 'empty' && empty.address === '', 'placeholder profile falls back to an empty field');
+
+  const saved = locationFallbackFromProfile({
+    location: 'Av. San Martín, Santa Cruz',
+    coordinates: { lat: -17.78, lng: -63.18 },
+  });
+  assert(saved.source === 'saved' && saved.address.includes('San Martín'), 'real saved address is the geolocation fallback');
+
+  assert(!shouldApplyAutofillAddress('Calle typed by client', true), 'typed address is not overwritten');
+  assert(shouldApplyAutofillAddress('', false), 'empty address can be autofilled');
+  assert(shouldApplyAutofillAddress('New city', false), 'placeholder can be replaced by current location');
+}
+
+async function checkBusySlotEndpoint() {
+  const deps = {
+    verifyIdToken: async (token: string) => {
+      if (token === 'bad') throw new Error('bad');
+      return { uid: 'client-1', admin: false };
+    },
+    loadJob: async () => null,
+    loadInvoice: async () => null,
+    recipientIsAdmin: async () => false,
+    loadCall: async () => null,
+    saveNotification: async () => undefined,
+    sendPush: async () => undefined,
+    now: () => 1,
+    loadWorkerJobs: async () => ([
+      {
+        date: '2026-12-21',
+        time: '10:00',
+        status: 'accepted',
+        user: { id: 'other-client', name: 'Other Client' },
+        location: 'Secret address',
+        description: 'Private job',
+      },
+    ]),
+  };
+
+  const unauth = mockRes();
+  await handleSendNotification(mockReq({
+    method: 'POST',
+    body: { action: 'workerBusySlots', workerId: 'worker-1', date: '2026-12-21' },
+  }) as never, unauth as never, deps);
+  assert(unauth.statusCode === 401, 'busy slots require authentication');
+
+  const ok = mockRes();
+  await handleSendNotification(mockReq({
+    method: 'POST',
+    headers: { authorization: 'Bearer client' },
+    body: { action: 'workerBusySlots', workerId: 'worker-1', date: '2026-12-21', time: '10:00' },
+  }) as never, ok as never, deps);
+  assert(ok.statusCode === 200, 'authenticated clients can read busy times');
+  const body = ok.body as { busyTimes: string[]; slotFree?: boolean; date: string };
+  sameSlots(body.busyTimes, ['10:00'], 'endpoint returns busy hours');
+  assert(body.slotFree === false, 'endpoint re-check reports a taken slot');
+  const serialized = JSON.stringify(body);
+  assert(!serialized.includes('Other Client'), 'endpoint does not leak another client name');
+  assert(!serialized.includes('Secret address'), 'endpoint does not leak another client address');
+  assert(!serialized.includes('Private job'), 'endpoint does not leak job details');
+}
+
+function checkProjectConstraints() {
+  const apiFiles = walkApi(path.join(root, 'api'));
+  assert(apiFiles.length === 12, `expected 12 serverless functions, found ${apiFiles.length}`);
+  const rules = source('firestore.rules');
+  assert(rules.includes("allow read: if isAuthenticated() && (isJobParty(resource.data) || isAdmin());"), 'clients still cannot read other clients jobs');
+  assert(!source('components/user/BookingScreen.tsx').includes('New city'), 'booking screen does not hardcode New city');
+  assert(!source('components/shared/LocationPicker.tsx').includes('New city'), 'location picker does not hardcode New city');
+  assert(source('components/shared/LocationPicker.tsx').includes('moveend'), 'minimap updates when the map stops moving');
+  assert(source('vercel.json').includes('geolocation=(self)'), 'geolocation stays allowed for this origin');
+  assert(!source('vercel.json').includes('Content-Security-Policy'), 'map tiles are not blocked by a CSP');
+}
+
+async function main() {
+  checkSlotGeneration();
+  checkTimezoneAndWeekday();
+  checkBusySlots();
+  checkLocationFallback();
+  await checkBusySlotEndpoint();
+  checkProjectConstraints();
+  console.log('check-booking-availability: ok');
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});

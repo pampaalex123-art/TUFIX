@@ -10,6 +10,13 @@ import {
   type BuiltNotification,
   type JobSnapshot,
 } from '../../lib/security/notifications.js';
+import {
+  busyTimesFromJobs,
+  isBusySlotDate,
+  isBusySlotWorkerId,
+  publicBusySlotResponse,
+  type BusySlotJob,
+} from '../../lib/booking/busySlots.js';
 
 export interface NotificationDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;
@@ -20,6 +27,7 @@ export interface NotificationDeps {
   saveNotification: (notification: BuiltNotification & { id: string }) => Promise<void>;
   sendPush: (notification: BuiltNotification) => Promise<void>;
   now: () => number;
+  loadWorkerJobs?: (workerId: string) => Promise<BusySlotJob[]>;
 }
 
 export function productionNotificationDeps(): NotificationDeps {
@@ -66,6 +74,17 @@ export function productionNotificationDeps(): NotificationDeps {
         isRead: false,
         timestamp: new Date().toISOString(),
         relatedEntityId: notification.relatedEntityId,
+      });
+    },
+    loadWorkerJobs: async (workerId) => {
+      const snap = await db().collection('jobRequests').where('workerId', '==', workerId).get();
+      return snap.docs.map((docSnap) => {
+        const data = docSnap.data() || {};
+        return {
+          date: data.date,
+          time: data.time,
+          status: data.status,
+        };
       });
     },
     sendPush: async (notification) => {
@@ -116,6 +135,9 @@ export async function handleSendNotification(
   if (!caller.uid) return res.status(401).json({ error: 'Unauthorized' });
 
   const body = req.body || {};
+  if (body.action === 'workerBusySlots') {
+    return handleWorkerBusySlots(req, res, deps, body);
+  }
   const callerIsAdmin = hasAdminClaim(caller);
   const jobId = typeof body.jobId === 'string' ? body.jobId : '';
   const entityId = typeof body.entityId === 'string' ? body.entityId : '';
@@ -166,6 +188,31 @@ export async function handleSendNotification(
     console.error('Failed to send FCM message:', error instanceof Error ? error.message : 'unknown');
   }
   return res.status(200).json({ success: true });
+}
+
+async function handleWorkerBusySlots(
+  req: VercelRequest,
+  res: VercelResponse,
+  deps: NotificationDeps,
+  body: Record<string, unknown>,
+) {
+  const workerId = body.workerId;
+  const date = body.date;
+  const time = typeof body.time === 'string' ? body.time : undefined;
+  if (!isBusySlotWorkerId(workerId) || !isBusySlotDate(date)) {
+    return res.status(400).json({ error: 'Invalid worker or date' });
+  }
+  if (!deps.loadWorkerJobs) {
+    return res.status(500).json({ error: 'Busy slots unavailable' });
+  }
+  try {
+    const jobs = await deps.loadWorkerJobs(workerId);
+    const busyTimes = busyTimesFromJobs(jobs, date);
+    return res.status(200).json(publicBusySlotResponse(date, busyTimes, time));
+  } catch (error) {
+    console.error('Failed to load busy slots:', error instanceof Error ? error.message : 'unknown');
+    return res.status(500).json({ error: 'Busy slots unavailable' });
+  }
 }
 
 export default function handler(req: VercelRequest, res: VercelResponse) {
