@@ -4,6 +4,7 @@ import StarRating from '../common/StarRating';
 import JobProgressSidebar from '../new/JobProgressSidebar';
 import WorkerLocationDisplay from './WorkerLocationDisplay';
 import { useDialog } from '../common/Dialog';
+import { canOpenDispute } from '../../lib/payments/disputeWindow';
 
 interface JobRequestDetailsProps {
   job: JobRequest;
@@ -17,10 +18,12 @@ interface JobRequestDetailsProps {
   onLeaveReview: (job: JobRequest) => void;
   onCreateInvoice: (job: JobRequest) => void;
   onViewClientProfile: (user: User, fromJob: JobRequest) => void;
+  onRaiseDispute?: (job: JobRequest) => void;
+  onViewDispute?: (disputeId: string) => void;
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }
 
-const JobRequestDetails: React.FC<JobRequestDetailsProps> = ({ job, invoice, client, worker, onBack, onContactClient, onUpdateStatus, onCancelJob, onLeaveReview, onCreateInvoice, onViewClientProfile, t }) => {
+const JobRequestDetails: React.FC<JobRequestDetailsProps> = ({ job, invoice, client, worker, onBack, onContactClient, onUpdateStatus, onCancelJob, onLeaveReview, onCreateInvoice, onViewClientProfile, onRaiseDispute, onViewDispute, t }) => {
     const { showPrompt } = useDialog();
     const isJobPaid = invoice && (invoice.status === 'held' || invoice.status === 'released');
 
@@ -69,8 +72,13 @@ const JobRequestDetails: React.FC<JobRequestDetailsProps> = ({ job, invoice, cli
                             t={t}
                         />
                     </div>
-                    <div className="mt-4 border-t border-slate-200 pt-4 flex justify-end space-x-3">
+                    <div className="mt-4 border-t border-slate-200 pt-4 flex flex-wrap justify-end gap-3">
                         {renderActionButtons()}
+                        {job.disputeId && onViewDispute ? (
+                          <button onClick={() => onViewDispute(job.disputeId!)} className="text-sm font-semibold text-yellow-600">{t('view_dispute')}</button>
+                        ) : onRaiseDispute && canOpenDispute({ invoiceStatus: invoice?.status, jobStatus: job.status, adminPayoutStatus: job.adminPayoutStatus }).ok ? (
+                          <button onClick={() => onRaiseDispute(job)} className="text-sm font-semibold text-red-500">{t('raise_dispute')}</button>
+                        ) : null}
                     </div>
                 </div>
                 <div className="md:col-span-1 space-y-6">

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { User, Worker, JobRequest, ServiceCategory, Transaction, Dispute, AppNotification, Message, Invoice } from '../../types';
+import { User, Worker, JobRequest, ServiceCategory, Transaction, Dispute, AppNotification, Message, Invoice, DisputeSettlement } from '../../types';
 import { SERVICE_CATEGORIES, formatCurrency } from '../../constants';
 import AdminTransactionsScreen from './AdminTransactionsScreen';
 import AdminDisputesScreen from '../new/AdminDisputesScreen';
@@ -103,6 +103,7 @@ interface AdminDashboardProps {
     allJobs: JobRequest[];
     transactions: Transaction[];
     disputes: Dispute[];
+    settlements?: DisputeSettlement[];
     notifications: AppNotification[];
     messages: Message[];
     invoices: Invoice[];
@@ -157,7 +158,7 @@ const PieChart: React.FC<{ data: { label: string; value: number; color: string }
 };
 
 // --- MAIN COMPONENT ---
-const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs, transactions, disputes, notifications, messages, invoices, pendingVerifications, onSelectUser, onDeleteUser, onSelectWorker, onDeleteWorker, onSelectDispute, onSelectSupportConversation, onMarkMessagesRead, onSelectVerification, onEditTerms, onClearAllData, t, adminId }) => {
+const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs, transactions, disputes, settlements = [], notifications, messages, invoices, pendingVerifications, onSelectUser, onDeleteUser, onSelectWorker, onDeleteWorker, onSelectDispute, onSelectSupportConversation, onMarkMessagesRead, onSelectVerification, onEditTerms, onClearAllData, t, adminId }) => {
     const [activeTab, setActiveTab] = useState<AdminTab>('clients');
     const [clientFilters, setClientFilters] = useState<ClientFilters>(initialClientFilters);
     const [workerFilters, setWorkerFilters] = useState<WorkerFilters>(initialWorkerFilters);
@@ -903,6 +904,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                         users={users}
                         invoices={invoices}
                         disputes={disputes}
+                        settlements={settlements}
                         t={t}
                     />
                 )}

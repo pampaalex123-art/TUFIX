@@ -33,7 +33,8 @@ import { useLocalStorage } from './hooks/useLocalStorage';
 import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
 import { apiUrl, authorizedJsonHeaders } from './utils/api';
-import { nextDisputeFundState } from './lib/payments/disputeFunds';
+import { canOpenDispute } from './lib/payments/disputeWindow';
+import type { DisputeSettlement } from './types';
 import type { NotificationTemplateId } from './utils/notificationTemplates';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
@@ -795,6 +796,13 @@ const AppInner: React.FC = () => {
     sessionFilters.disputes.field,
     sessionFilters.disputes.value,
     sessionFilters.disputes.queryType,
+  );
+  const [disputeSettlements, setDisputeSettlements] = useFirestoreCollection<DisputeSettlement>(
+    'disputeSettlements',
+    [],
+    sessionFilters.disputeSettlements.field,
+    sessionFilters.disputeSettlements.value,
+    sessionFilters.disputeSettlements.queryType,
   );
   const defaultTermsContent = 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.';
   const [termsContent, setTermsContent] = useState(defaultTermsContent);
@@ -1991,47 +1999,55 @@ const AppInner: React.FC = () => {
     const job = jobRequests.find(j => j.id === jobId);
     if (!job) return;
     if (job.disputeId) {
+      showToast(t('dispute already exists'), 'warning');
+      setView({ screen: 'DISPUTE_DETAILS', disputeId: job.disputeId });
       return;
     }
     if (!reason.trim()) {
       showToast(t('provide dispute reason alert'), 'warning');
       return;
     }
-    
-    const newDispute: Dispute = {
-        id: `disp-${Date.now()}`,
-        jobId,
-        raisedById: currentUser!.id,
-        clientId: job.user.id,
-        workerId: job.workerId,
-        raisedByType: userType as 'user' | 'worker',
-        reason,
-        status: 'open',
-        messages: [],
-        createdAt: new Date().toISOString(),
-    };
-    const previousDisputeId = job.disputeId;
-
-    setDisputes(prev => [...prev, newDispute]);
-    setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId: newDispute.id } : j));
-    try {
-      await setDoc(doc(db, 'disputes', newDispute.id), newDispute);
-      await updateDoc(doc(db, 'jobRequests', jobId), { disputeId: newDispute.id });
-    } catch (error) {
-      console.error('Failed to persist dispute:', error);
-      setDisputes(prev => prev.filter(dispute => dispute.id !== newDispute.id));
-      setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId: previousDisputeId } : j));
-      showToast(t('dispute could not be saved'), 'error');
+    const invoice = invoices.find(inv => (job.invoiceId && inv.id === job.invoiceId) || inv.jobId === jobId);
+    const windowGate = canOpenDispute({
+      invoiceStatus: invoice?.status,
+      jobStatus: job.status,
+      adminPayoutStatus: job.adminPayoutStatus,
+      existingDisputeId: job.disputeId,
+    });
+    if (windowGate.ok === false) {
+      showToast(t('dispute window closed'), 'warning');
       return;
     }
-    
-    // Notify admin via sendNotification API
-    void sendNotification({ template: 'dispute_opened', recipientId: currentAdminId, jobId, entityId: newDispute.id });
-    
-    showToast(t('dispute opened successfully'), 'success');
-    
-    if (userType === 'user') setView({ screen: 'MY_JOBS' });
-    else if (userType === 'worker') setView({ screen: 'WORKER_DASHBOARD' });
+
+    try {
+      const response = await fetch(apiUrl('/api/payments/escrow'), {
+        method: 'POST',
+        headers: await authorizedJsonHeaders(),
+        body: JSON.stringify({
+          action: 'raise_dispute',
+          jobId,
+          reason,
+          raisedByType: userType === 'worker' ? 'worker' : 'user',
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || t('dispute could not be saved'));
+      const disputeId = typeof data.disputeId === 'string' ? data.disputeId : '';
+      if (!disputeId) throw new Error(t('dispute could not be saved'));
+      setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, disputeId } : j));
+      if (data.existing) {
+        showToast(t('dispute already exists'), 'warning');
+        setView({ screen: 'DISPUTE_DETAILS', disputeId });
+        return;
+      }
+      void sendNotification({ template: 'dispute_opened', recipientId: currentAdminId, jobId, entityId: disputeId });
+      showToast(t('dispute opened successfully'), 'success');
+      if (userType === 'user') setView({ screen: 'MY_JOBS' });
+      else if (userType === 'worker') setView({ screen: 'WORKER_DASHBOARD' });
+    } catch (error: any) {
+      console.error('Failed to persist dispute:', error);
+      showToast(error?.message || t('dispute could not be saved'), 'error');
+    }
   };
   
   const handleAdminSendDisputeMessage = (disputeId: string, text: string) => {
@@ -2078,74 +2094,32 @@ const AppInner: React.FC = () => {
           showAlert(t('error could not find all related records for this dispute'));
           return;
       }
-      
-      const now = new Date().toISOString();
-      const resolvedBy = auth.currentUser?.uid || currentAdminId;
-      const fundResolution = { action: fundAction, refundAmount: partialAmount };
-
-      const relatedTx = transactions.find(t => t.invoiceId === invoice.id);
-      const fundState = nextDisputeFundState({
-        invoice,
-        job: { adminPayoutStatus: job.adminPayoutStatus },
-        transaction: relatedTx,
-        fundAction,
-        partialAmount,
-      });
-      const newInvoiceStatus = fundState.invoiceStatus as Invoice['status'];
-      const newTransactionStatus = fundState.transactionStatus as Transaction['status'];
-      const refundAmount = fundAction === 'refund_full' && !fundState.invoiceUnchanged
-        ? invoice.total
-        : fundState.refundAmount;
 
       try {
-        await updateDoc(doc(db, 'disputes', disputeId), {
-          status: 'resolved',
-          resolution,
-          resolvedAt: now,
-          resolvedBy,
-          fundResolution,
+        const response = await fetch(apiUrl('/api/admin/approve-payout'), {
+          method: 'POST',
+          headers: await authorizedJsonHeaders(),
+          body: JSON.stringify({
+            action: 'resolve_dispute',
+            disputeId,
+            resolution,
+            fundAction,
+            partialAmount,
+          }),
         });
-        if (!fundState.invoiceUnchanged) {
-          await updateDoc(doc(db, 'invoices', invoice.id), {
-            status: newInvoiceStatus,
-            ...(newInvoiceStatus === 'released' || newInvoiceStatus === 'refunded' || newInvoiceStatus === 'partially_refunded'
-              ? { releasedAt: now }
-              : {}),
-          });
-        }
-        if (relatedTx && !fundState.transactionUnchanged) {
-          await updateDoc(doc(db, 'transactions', relatedTx.id), {
-            status: newTransactionStatus,
-            releasedAt: now,
-            ...(refundAmount != null ? { refundAmount } : {}),
-          });
-        }
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not record the dispute decision');
       } catch (error: any) {
         console.error('Failed to persist dispute resolution:', error);
-        showToast(`No se pudo guardar la resolución: ${error?.message || error}`, 'error');
+        showToast(`${t('dispute decision could not be saved')}: ${error?.message || error}`, 'error');
         return;
-      }
-
-      setDisputes(prev => prev.map(d => d.id === disputeId ? { 
-          ...d, 
-          status: 'resolved', 
-          resolution, 
-          resolvedAt: now,
-          resolvedBy,
-          fundResolution,
-      } : d));
-      if (!fundState.invoiceUnchanged) {
-        setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: newInvoiceStatus, releasedAt: now } : i));
-      }
-      if (!fundState.transactionUnchanged) {
-        setTransactions(prev => prev.map(t => t.invoiceId === invoice.id ? { ...t, status: newTransactionStatus, releasedAt: now, refundAmount } : t));
       }
 
       [job.user.id, job.workerId].forEach(userId => {
         void sendNotification({ template: 'dispute_resolved', recipientId: userId, jobId: job.id, entityId: disputeId });
       });
       
-      showToast(t('dispute has been resolved and funds have been processed'), 'success');
+      showToast(t('dispute decision recorded money not transferred'), 'success');
       setView({ screen: 'ADMIN_DASHBOARD' });
   };
 
@@ -2302,6 +2276,7 @@ const AppInner: React.FC = () => {
     setInvoices([]);
     setTransactions([]);
     setDisputes([]);
+    setDisputeSettlements([]);
   };
 
   const formatDuration = (sec: number) => {
@@ -2628,6 +2603,8 @@ const AppInner: React.FC = () => {
             onLeaveReview={handleLeaveWorkerReview}
             onCreateInvoice={(job) => setView({ screen: 'CREATE_INVOICE', job })}
             onViewClientProfile={handleViewClientProfile}
+            onRaiseDispute={(job) => setView({ screen: 'RAISE_DISPUTE', job })}
+            onViewDispute={(disputeId) => setView({ screen: 'DISPUTE_DETAILS', disputeId })}
             t={t}
         />
       case 'WORKER_PROFILE_EDIT':
@@ -2724,6 +2701,7 @@ const AppInner: React.FC = () => {
             allJobs={jobRequests}
             transactions={transactions}
             disputes={disputes}
+            settlements={disputeSettlements}
             notifications={notifications}
             messages={messages}
             invoices={invoices}
@@ -2800,6 +2778,7 @@ const AppInner: React.FC = () => {
           worker={normalizeWorker(currentUser as Worker)}
           jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           invoices={invoices}
+          settlements={disputeSettlements}
           onBack={() => setView({ screen: 'WORKER_DASHBOARD' })}
           t={t}
           language={language}
@@ -2853,6 +2832,7 @@ const AppInner: React.FC = () => {
             dispute={dispute}
             job={job}
             currentUser={currentUser!}
+            settlement={disputeSettlements.find(item => item.jobId === job.id || item.disputeId === dispute.id)}
             onBack={() => userType === 'user' ? setView({ screen: 'MY_JOBS' }) : setView({ screen: 'WORKER_DASHBOARD' })}
             t={t}
         />
@@ -2870,6 +2850,7 @@ const AppInner: React.FC = () => {
             client={client}
             worker={worker}
             invoice={invoice}
+            settlement={disputeSettlements.find(item => item.jobId === job.id || item.disputeId === view.dispute.id)}
             onBack={() => setView({ screen: 'ADMIN_DASHBOARD' })}
             onSendMessage={handleAdminSendDisputeMessage}
             onResolve={handleAdminResolveDispute}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatCurrency } from '../../constants';
 
 interface ChartData {
   label: string;
@@ -7,23 +8,24 @@ interface ChartData {
 
 interface EarningsChartProps {
   data: ChartData[];
+  currency: string;
   t: (key: string) => string;
 }
 
-export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
+export const EarningsChart: React.FC<EarningsChartProps> = ({ data, currency, t }) => {
   if (!data || data.length === 0) {
     return <div className="flex items-center justify-center h-full text-slate-500">{t('no_earnings_data')}</div>;
   }
 
   const maxValueRaw = Math.max(0, ...data.map(d => d.value));
   const maxValue = maxValueRaw === 0 ? 100 : maxValueRaw;
-  const chartHeight = 350;
-  const yAxisWidth = 50;
+  const chartHeight = 280;
+  const yAxisWidth = 64;
   const xAxisHeight = 40;
-  const topPadding = 45;
+  const topPadding = 28;
   const graphHeight = chartHeight - xAxisHeight - topPadding;
 
-  const numYAxisTicks = 5;
+  const numYAxisTicks = 4;
   const yAxisTicks = Array.from({ length: numYAxisTicks + 1 }, (_, i) => {
     const value = (maxValue / numYAxisTicks) * i;
     return {
@@ -32,12 +34,11 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
     };
   });
 
-  const totalWidth = Math.max(500, data.length * 80 + yAxisWidth);
+  const totalWidth = Math.max(320, data.length * 56 + yAxisWidth);
 
   return (
     <div className="w-full h-full overflow-x-auto">
-      <svg viewBox={`0 0 ${totalWidth} ${chartHeight}`} className="w-full h-full min-w-[500px]">
-        {/* Y-axis ticks and labels */}
+      <svg viewBox={`0 0 ${totalWidth} ${chartHeight}`} className="w-full h-full min-w-0" role="img">
         {yAxisTicks.map(tick => (
           <g key={tick.value}>
             <line
@@ -49,27 +50,26 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
               strokeDasharray="2,2"
             />
             <text
-              x={yAxisWidth - 8}
+              x={yAxisWidth - 6}
               y={tick.y + 4}
               textAnchor="end"
-              className="text-xs fill-current text-slate-500 font-semibold"
+              className="text-[10px] fill-current text-slate-500 font-semibold"
             >
-              ${Math.round(tick.value)}
+              {formatCurrency(tick.value, currency)}
             </text>
           </g>
         ))}
 
-        {/* Bars and X-axis labels */}
         {data.map((d, i) => {
-          const barWidth = 35;
-          const barSpacing = 45;
+          const barWidth = 28;
+          const barSpacing = 28;
           const barHeight = (d.value / maxValue) * graphHeight;
           const x = yAxisWidth + i * (barWidth + barSpacing) + barSpacing / 2;
           const y = topPadding + graphHeight - barHeight;
 
           return (
             <g key={d.label}>
-              <title>{d.label}: ${d.value.toFixed(2)}</title>
+              <title>{d.label}: {formatCurrency(d.value, currency)}</title>
               <rect
                 x={x}
                 y={y}
@@ -82,7 +82,7 @@ export const EarningsChart: React.FC<EarningsChartProps> = ({ data, t }) => {
                 x={x + barWidth / 2}
                 y={topPadding + graphHeight + 18}
                 textAnchor="middle"
-                className="text-xs font-semibold fill-current text-slate-500"
+                className="text-[10px] font-semibold fill-current text-slate-500"
               >
                 {d.label}
               </text>

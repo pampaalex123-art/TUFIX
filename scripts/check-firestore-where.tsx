@@ -84,7 +84,7 @@ function assertPartialSessionsSkipWhere() {
       assert(outcome.messages === 'none', `${session.label}: admin queries stay unfiltered`);
       assert(outcome.incomingCall === 'skip', `${session.label}: incoming call needs an id`);
     } else {
-      for (const name of ['notifications', 'messages', 'invoices', 'transactions', 'disputes', 'incomingCall']) {
+      for (const name of ['notifications', 'messages', 'invoices', 'transactions', 'disputes', 'disputeSettlements', 'incomingCall']) {
         assert(outcome[name] === 'skip', `${session.label}: ${name} should skip, got ${outcome[name]}`);
       }
     }
@@ -109,7 +109,7 @@ function assertReadyIdQueries() {
   assert(restored?.id === 'uid-from-doc', 'missing id is filled from the Firestore document id');
 
   const outcome = runSessionDataEffects('user', restored?.id, (name) => collection(firestore, name));
-  for (const name of ['notifications', 'messages', 'invoices', 'transactions', 'disputes', 'incomingCall']) {
+  for (const name of ['notifications', 'messages', 'invoices', 'transactions', 'disputes', 'disputeSettlements', 'incomingCall']) {
     assert(outcome[name] === 'apply', `ready user: ${name} should query, got ${outcome[name]}`);
   }
 

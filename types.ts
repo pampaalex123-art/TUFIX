@@ -211,6 +211,8 @@ export interface JobRequest {
   worker_confirmed?: boolean;
   disputeId?: string;
   adminPayoutStatus?: string;
+  payoutRejectReason?: string;
+  payoutHistory?: Array<{ action: string; at: string; by?: string; reason?: string; previousReason?: string }>;
   createdAt: string; // ISO 8601
   startedAt?: string; // ISO 8601
   workerCompletedAt?: string; // ISO 8601
@@ -316,6 +318,31 @@ export interface Dispute {
         action: 'release_full' | 'refund_full' | 'refund_partial';
         refundAmount?: number; // Only for partial refund
     };
+}
+
+export interface DisputeSettlement {
+    id: string;
+    jobId: string;
+    disputeId: string;
+    invoiceId: string;
+    clientId: string;
+    workerId: string;
+    action: 'release_full' | 'refund_full' | 'refund_partial';
+    resolution: string;
+    receivedAmount: number;
+    refundAmount: number;
+    remainderHeld: number;
+    workerPayoutAmount: number;
+    tufixFee: number;
+    decidedBy: string;
+    decidedAt: string;
+    writtenBy: 'server';
+    schemaVersion: number;
+    payoutAuthorized: boolean;
+    refundTransferStatus: 'not_required' | 'pending' | 'recorded';
+    refundRecordedBy?: string;
+    refundRecordedAt?: string;
+    refundBankReference?: string;
 }
 
 export interface CallSession {

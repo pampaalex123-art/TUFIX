@@ -8,6 +8,7 @@ import LocationDisplay from '../shared/LocationDisplay';
 import { Star } from 'lucide-react';
 import { appLocale } from '../../utils/time';
 import { useDialog } from '../common/Dialog';
+import { canOpenDispute } from '../../lib/payments/disputeWindow';
 
 
 interface MyJobsScreenProps {
@@ -208,7 +209,7 @@ const MyJobsScreen: React.FC<MyJobsScreenProps> = ({ jobRequests, invoices, work
                     {job.status === 'worker_completed' && invoice && invoice.status === 'held' && <button onClick={() => handleConfirmCompletion(job)} className="bg-green-600 text-white font-bold py-2 px-4 rounded-lg">{t('confirm completion')}</button>}
                     {job.status === 'completed' && !job.userReview && <button onClick={() => onLeaveReview(job)} className="bg-purple-600 text-white font-bold py-2 px-4 rounded-lg">{t('leave review')}</button>}
                     {job.status === 'pending' && <button onClick={async () => { const reason = await showPrompt(t('cancellation reason prompt'), { title: 'Cancelar solicitud', placeholder: 'Motivo de cancelación…', confirmLabel: 'Cancelar solicitud' }); if(reason) onCancelJob(job.id, reason)}} className="text-red-500 font-semibold text-sm">{t('cancel request')}</button>}
-                    {job.disputeId ? <button onClick={() => onViewDispute(job.disputeId!)} className="text-yellow-600 font-semibold text-sm">{t('view dispute')}</button> : (job.status === 'completed' && <button onClick={() => onRaiseDispute(job)} className="text-red-500 font-semibold text-sm">{t('raise dispute')}</button>)}
+                    {job.disputeId ? <button onClick={() => onViewDispute(job.disputeId!)} className="text-yellow-600 font-semibold text-sm">{t('view dispute')}</button> : (canOpenDispute({ invoiceStatus: invoice?.status, jobStatus: job.status, adminPayoutStatus: job.adminPayoutStatus }).ok && <button onClick={() => onRaiseDispute(job)} className="text-red-500 font-semibold text-sm">{t('raise dispute')}</button>)}
                   </div>
                 </div>
                 <div className="md:col-span-1">

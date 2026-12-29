@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useToast } from '../common/Toast';
-import { Dispute, JobRequest, User, Worker, Invoice } from '../../types';
+import { Dispute, DisputeSettlement, JobRequest, User, Worker, Invoice } from '../../types';
+import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
+import { appLocale, calendarDateFromYmd } from '../../utils/time';
 import { formatCurrency } from '../../constants';
 
 interface AdminDisputeResolutionScreenProps {
@@ -9,6 +11,7 @@ interface AdminDisputeResolutionScreenProps {
     client: User;
     worker: Worker;
     invoice: Invoice;
+    settlement?: DisputeSettlement;
     onBack: () => void;
     onSendMessage: (disputeId: string, text: string) => void;
     onResolve: (disputeId: string, resolution: string, fundAction: 'release_full' | 'refund_full' | 'refund_partial', partialAmount?: number) => void;
@@ -17,13 +20,15 @@ interface AdminDisputeResolutionScreenProps {
 
 type FundAction = 'release_full' | 'refund_full' | 'refund_partial';
 
-const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> = ({ dispute, job, client, worker, invoice, onBack, onSendMessage, onResolve, t }) => {
+const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> = ({ dispute, job, client, worker, invoice, settlement, onBack, onSendMessage, onResolve, t }) => {
     const { showToast } = useToast();
     const [message, setMessage] = useState('');
     const [isResolveModalOpen, setResolveModalOpen] = useState(false);
     const [fundAction, setFundAction] = useState<FundAction>('release_full');
     const [partialAmount, setPartialAmount] = useState<number>(0);
     const [resolutionText, setResolutionText] = useState('');
+    const [refundBusy, setRefundBusy] = useState(false);
+    const needsServerSettlement = dispute.status === 'resolved' && !settlement;
     const messagesEndRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -59,16 +64,16 @@ const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> 
                 &larr; {t('back_to_disputes')}
             </button>
             <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-                <div className="p-6 border-b">
-                    <h1 className="text-3xl font-bold text-black">{t('dispute_resolution')}</h1>
+                <div className="p-4 sm:p-6 border-b">
+                    <h1 className="text-2xl sm:text-3xl font-bold text-black">{t('dispute_resolution')}</h1>
                     <p className="text-black">{t('job_id_label')} {job.id.slice(-6)} &bull; {t('dispute_id_label')} {dispute.id.slice(-6)}</p>
                 </div>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-6">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 p-4 sm:p-6">
                     {/* Left Panel: Details */}
                     <div className="lg:col-span-1 space-y-6">
                         <InfoCard title={t('job_summary')}>
                             <p className="text-black"><strong>{t('service_label')}</strong> {t(job.service)}</p>
-                            <p className="text-black"><strong>{t('date_label')}</strong> {new Date(job.date).toLocaleDateString()}</p>
+                            <p className="text-black"><strong>{t('date_label')}</strong> {(calendarDateFromYmd(job.date) || new Date()).toLocaleDateString(appLocale())}</p>
                             <p className="text-black"><strong>{t('amount_in_escrow')}</strong> <span className="font-bold text-purple-600">{formatCurrency(invoice.total, invoice.currency)}</span></p>
                         </InfoCard>
                         <InfoCard title={t('parties_involved')}>
@@ -103,12 +108,53 @@ const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> 
                                 </form>
                             )}
                         </div>
-                        {dispute.status === 'resolved' ? (
+                        {dispute.status === 'resolved' && settlement ? (
                             <InfoCard title={t('dispute_resolved')}>
                                 <p className="font-semibold text-black">{t('resolution_label')}</p>
-                                <p className="text-sm italic mb-2 text-black">"{dispute.resolution}"</p>
+                                <p className="text-sm italic mb-2 text-black">"{settlement.resolution}"</p>
                                 <p className="font-semibold text-black">{t('fund_action_label')}</p>
-                                <p className="text-sm capitalize font-mono text-black">{dispute.fundResolution?.action.replace('_', ' ')} {dispute.fundResolution?.action === 'refund_partial' && `(${formatCurrency(dispute.fundResolution.refundAmount!, invoice.currency)})`}</p>
+                                <p className="text-sm text-black">{settlement.action.replace('_', ' ')}</p>
+                                <p className="text-sm text-black">{t('settlement refund amount')}: {formatCurrency(settlement.refundAmount, invoice.currency)}</p>
+                                <p className="text-sm text-black">{t('settlement worker amount')}: {formatCurrency(settlement.workerPayoutAmount, invoice.currency)}</p>
+                                <p className="text-sm text-black">{t('dispute decision recorded money not transferred')}</p>
+                                {settlement.refundAmount > 0 && settlement.refundTransferStatus !== 'recorded' && (
+                                  <button
+                                    type="button"
+                                    disabled={refundBusy}
+                                    onClick={async () => {
+                                      setRefundBusy(true);
+                                      try {
+                                        const response = await fetch(apiUrl('/api/admin/approve-payout'), {
+                                          method: 'POST',
+                                          headers: await authorizedJsonHeaders(),
+                                          body: JSON.stringify({ action: 'record_refund', jobId: job.id }),
+                                        });
+                                        const data = await response.json().catch(() => ({}));
+                                        if (!response.ok) throw new Error(data.error || t('refund transfer could not be recorded'));
+                                        showToast(t('refund transfer recorded'), 'success');
+                                      } catch (error: any) {
+                                        showToast(error?.message || t('refund transfer could not be recorded'), 'error');
+                                      } finally {
+                                        setRefundBusy(false);
+                                      }
+                                    }}
+                                    className="mt-3 w-full bg-orange-600 text-white font-bold py-2 px-4 rounded-lg"
+                                  >
+                                    {t('record manual refund transfer')}
+                                  </button>
+                                )}
+                                {settlement.refundTransferStatus === 'recorded' && (
+                                  <p className="text-sm text-black">{t('refund transfer recorded')}</p>
+                                )}
+                            </InfoCard>
+                        ) : needsServerSettlement ? (
+                            <div className="space-y-3">
+                              <p className="text-sm text-black">{t('legacy dispute needs server settlement')}</p>
+                              <button onClick={() => setResolveModalOpen(true)} className="bg-green-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-green-700">{t('record dispute decision')}</button>
+                            </div>
+                        ) : dispute.status === 'resolved' ? (
+                            <InfoCard title={t('dispute_resolved')}>
+                                <p className="text-sm text-black">{t('legacy dispute decision note')}</p>
                             </InfoCard>
                         ) : (
                             <div className="text-center">
@@ -121,8 +167,9 @@ const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> 
 
             {isResolveModalOpen && (
                 <div className="fixed inset-0 bg-black bg-opacity-60 modal-overlay flex items-center justify-center p-4">
-                    <div className="bg-white rounded-xl shadow-lg w-full max-lg p-6">
-                        <h2 className="text-2xl font-bold mb-4 text-black">{t('final_resolution')}</h2>
+                    <div className="bg-white rounded-xl shadow-lg w-full max-w-lg p-4 sm:p-6">
+                        <h2 className="text-2xl font-bold mb-4 text-black">{t('record dispute decision')}</h2>
+                        <p className="text-sm text-black mb-3">{t('dispute decision records only')}</p>
                         <div className="space-y-4">
                             <div>
                                 <label className="font-semibold block mb-2 text-black">{t('select_fund_action')}</label>
