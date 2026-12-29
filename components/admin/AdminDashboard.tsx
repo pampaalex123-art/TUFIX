@@ -479,15 +479,6 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
         <div className="container mx-auto space-y-8 px-4 sm:px-0">
             <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center space-y-4 sm:space-y-0">
                 <h1 className="text-2xl sm:text-3xl font-bold text-black">{t('admin dashboard')}</h1>
-                <button
-                    onClick={onEditTerms}
-                    className="bg-white border border-slate-200 text-black font-semibold py-2 px-4 rounded-lg hover:bg-slate-50 transition flex items-center justify-center space-x-2 w-full sm:w-auto"
-                >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                    </svg>
-                    <span>{t('edit terms and services')}</span>
-                </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <StatCard title={t('total clients')} value={completeUsers.length} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M17 20v-2a3 3 0 00-3-3H10a3 3 0 00-3 3v2m7-10a3 3 0 11-6 0 3 3 0 016 0zm-7 4a3 3 0 11-6 0 3 3 0 016 0z" /></svg>} />
@@ -514,6 +505,13 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                             <TabButton tabId="support" badgeCount={openSupportChatsCount}>{t('support')}</TabButton>
                             <TabButton tabId="ai_analytics">📊 Analytics</TabButton>
                             <TabButton tabId="settings">{t('settings')}</TabButton>
+                            <button
+                                type="button"
+                                onClick={onEditTerms}
+                                className="px-3 py-2 text-sm font-semibold rounded-lg sm:rounded-none sm:rounded-t-lg sm:border-b-2 transition-colors flex items-center space-x-2 bg-slate-50 text-black hover:bg-slate-100 sm:bg-transparent sm:border-transparent sm:hover:text-purple-600"
+                            >
+                                <span>{t('terms and conditions')}</span>
+                            </button>
                         </nav>
                     </div>
                 </div>

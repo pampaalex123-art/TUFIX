@@ -396,6 +396,51 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    function termsVersionCreateOk() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['content', 'savedAt', 'savedByUid', 'savedByEmail', 'kind', 'revision', 'restoredFromId'])
+        && data.content is string
+        && data.content.size() > 0
+        && data.content.size() <= 200000
+        && data.savedAt is string
+        && data.savedAt.size() > 0
+        && data.savedAt.size() <= 40
+        && data.savedByUid == request.auth.uid
+        && data.savedByEmail is string
+        && data.savedByEmail.size() <= 320
+        && data.kind in ['baseline', 'save', 'restore']
+        && data.revision is int
+        && data.revision > 0
+        && (
+          !data.keys().hasAny(['restoredFromId'])
+          || (data.restoredFromId is string && data.restoredFromId.size() > 0 && data.restoredFromId.size() <= 128)
+        );
+    }
+
+    function termsMetaWriteOk() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['revision', 'currentVersionId', 'updatedAt'])
+        && data.revision is int
+        && data.revision > 0
+        && data.currentVersionId is string
+        && data.currentVersionId.size() > 0
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 40;
+    }
+
+    // Live terms stay in public systemConfig. History and editor identity stay admin-only.
+    match /adminTermsMeta/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && termsMetaWriteOk();
+      allow delete: if false;
+    }
+
+    match /adminTermsVersions/{versionId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && termsVersionCreateOk();
+      allow update, delete: if false;
+    }
+
     function qrRecordOk() {
       let data = request.resource.data;
       return data.keys().hasOnly(['ownerId', 'imageDataUrl', 'payload', 'qrChecksum', 'paymentCrc', 'expiry', 'providedExpiry', 'updatedAt', 'updatedBy'])

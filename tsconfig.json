@@ -30,6 +30,8 @@
   "include": [
     "App.tsx",
     "index.tsx",
+    "terms-qa.tsx",
+    "admin-dash-qa.tsx",
     "firebase.ts",
     "types.ts",
     "api/**/*",
