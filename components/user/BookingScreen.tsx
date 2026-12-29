@@ -225,7 +225,6 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
           <p className="mt-2 text-lg font-semibold text-black">
             {worker.avgJobCost ? formatCurrency(worker.avgJobCost.amount, worker.avgJobCost.currency) : t('price not available')}
             <span className="text-sm font-normal"> {t('job avg')}</span>
-            {worker.avgJobCost?.currency ? <span className="text-sm font-normal"> · {worker.avgJobCost.currency}</span> : null}
           </p>
         </div>
 

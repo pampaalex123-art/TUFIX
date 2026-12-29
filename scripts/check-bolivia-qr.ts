@@ -164,7 +164,7 @@ function checkRepoGuards() {
   assert(bolivia.includes('qr central rollout'), 'clients see a rollout message before the real central QR exists');
 
   const workerEdit = source('components/worker/WorkerProfileEdit.tsx');
-  assert(workerEdit.includes('onSave(formData)'), 'worker profile save is not blocked solely by QR persistence');
+  assert(workerEdit.includes('onSave(profileForSave())'), 'worker profile save is not blocked solely by QR persistence');
   assert(workerEdit.includes('saveWorkerPaymentQr'), 'worker QR is stored off the public worker profile');
 
   const payout = source('components/admin/AdminPayoutPanel.tsx');

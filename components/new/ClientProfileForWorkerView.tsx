@@ -2,6 +2,7 @@ import React from 'react';
 import { User } from '../../types';
 import StarRating from '../common/StarRating';
 import { asArray, safeRating } from '../../utils/profileSafe';
+import { formatReviewDate } from '../../utils/time';
 
 interface ClientProfileForWorkerViewProps {
   client: User;
@@ -33,7 +34,7 @@ const ClientProfileForWorkerView: React.FC<ClientProfileForWorkerViewProps> = ({
                   <StarRating rating={rating} />
                   <span className="text-black ml-2 font-semibold">{rating.toFixed(1)}</span>
                 </div>
-                <span className="text-black">({reviews.length} {t('reviews_count')})</span>
+                <span className="text-black">({reviews.length} {reviews.length === 1 ? t('review_singular') : t('reviews_count')})</span>
               </div>
             </div>
           </div>
@@ -48,7 +49,7 @@ const ClientProfileForWorkerView: React.FC<ClientProfileForWorkerViewProps> = ({
                 <div>
                   <div className="flex items-center justify-between">
                      <p className="font-bold text-black">{review.author}</p>
-                     <span className="text-sm text-black">{review.date}</span>
+                     <span className="text-sm text-black">{formatReviewDate(review.date)}</span>
                   </div>
                   <StarRating rating={review.rating} />
                   <p className="text-black mt-2">{review.comment}</p>

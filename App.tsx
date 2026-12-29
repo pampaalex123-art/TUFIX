@@ -1317,7 +1317,7 @@ const AppInner: React.FC = () => {
           service: ServiceCategory.HANDYMAN,
           jobTypes: ['General Repairs'],
           location: '',
-          regions: ['Downtown'],
+          regions: [],
           avgJobCost: { amount: 100, currency: signupCountry === 'argentina' ? 'ARS' : 'BOB' },
           bio: t('newly registered service provider'),
           avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
@@ -1527,7 +1527,7 @@ const AppInner: React.FC = () => {
   const handleUserReviewSubmit = async (jobId: string, reviewData: { rating: number; comment: string }) => {
     const newReview: Review = {
         author: currentUser!.name,
-        date: new Date().toLocaleDateString('en-US', {month: 'long', year: 'numeric'}),
+        date: new Date().toISOString(),
         ...reviewData
     };
 
@@ -1566,7 +1566,7 @@ const AppInner: React.FC = () => {
   const handleWorkerReviewSubmit = async (jobId: string, reviewData: { rating: number; comment: string }) => {
     const newReview: Review = {
         author: currentUser!.name,
-        date: new Date().toLocaleDateString('en-US', {month: 'long', year: 'numeric'}),
+        date: new Date().toISOString(),
         ...reviewData
     };
 
@@ -1745,6 +1745,15 @@ const AppInner: React.FC = () => {
     const oldWorker = workers.find(w => w.id === updatedWorker.id) || currentUser;
     const history = updateCredentialsHistory(oldWorker || {}, updatedWorker);
     updatedWorker.credentialsHistory = history;
+    const storedMethods = ((oldWorker as Worker | null)?.paymentMethods || {}) as Record<string, unknown>;
+    const nextMethods = { ...((updatedWorker.paymentMethods || {}) as Record<string, unknown>) };
+    for (const key of ['cardNumber', 'cardExpiry', 'cardName'] as const) {
+      if (typeof storedMethods[key] === 'string' && storedMethods[key]) nextMethods[key] = storedMethods[key];
+      else delete nextMethods[key];
+    }
+    if (storedMethods.card === true) nextMethods.card = true;
+    else delete nextMethods.card;
+    updatedWorker.paymentMethods = nextMethods as Worker['paymentMethods'];
 
     setWorkers(prev => prev.map(w => w.id === updatedWorker.id ? updatedWorker : w));
     try {
@@ -1953,7 +1962,8 @@ const AppInner: React.FC = () => {
       // Navigate after successful writes
       const updatedJob = { ...job, invoiceId: newInvoice.id, finalPrice: invoiceData.subtotal };
       setView({ screen: 'JOB_DETAILS', job: updatedJob });
-      showToast(t('invoice sent you can now start the job'), 'success');
+      const boliviaInvoice = worker.country === 'bolivia' || worker.avgJobCost?.currency === 'BOB';
+      showToast(t(boliviaInvoice ? 'invoice sent wait for payment verification' : 'invoice sent you can now start the job'), 'success');
     } catch (err: any) {
       console.error('Failed to create invoice:', err);
       showToast(`Error creating invoice: ${err?.message || err}`, 'error');
@@ -2474,10 +2484,10 @@ const AppInner: React.FC = () => {
                   <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                 </svg>
               </div>
-              <h2 className="text-2xl font-extrabold text-gray-900 mb-1">Bienvenido</h2>
+              <h2 className="text-2xl font-extrabold text-gray-900 mb-1">{t('role selector welcome')}</h2>
               <p className="text-sm text-gray-500 mb-8">
                 <span className="font-semibold text-gray-700">{view.user.name || view.user.email}</span>
-                <br />¿Con qué rol deseas ingresar?
+                <br />{t('role selector prompt')}
               </p>
               <div className="space-y-3">
                 <button
@@ -2490,8 +2500,8 @@ const AppInner: React.FC = () => {
                     </svg>
                   </div>
                   <div className="text-left">
-                    <p className="font-extrabold text-base">Panel de Administrador</p>
-                    <p className="text-purple-200 text-xs font-medium">Gestión completa de la plataforma</p>
+                    <p className="font-extrabold text-base">{t('role selector admin title')}</p>
+                    <p className="text-purple-200 text-xs font-medium">{t('role selector admin subtitle')}</p>
                   </div>
                 </button>
                 <button
@@ -2504,8 +2514,8 @@ const AppInner: React.FC = () => {
                     </svg>
                   </div>
                   <div className="text-left">
-                    <p className="font-extrabold text-base">Cuenta de Usuario</p>
-                    <p className="text-gray-400 text-xs font-medium">Acceder como cliente regular</p>
+                    <p className="font-extrabold text-base">{t('role selector client title')}</p>
+                    <p className="text-gray-400 text-xs font-medium">{t('role selector client subtitle')}</p>
                   </div>
                 </button>
                 <button
@@ -2518,8 +2528,8 @@ const AppInner: React.FC = () => {
                     </svg>
                   </div>
                   <div className="text-left">
-                    <p className="font-extrabold text-base">Cuenta de Trabajador</p>
-                    <p className="text-gray-400 text-xs font-medium">Acceder como proveedor</p>
+                    <p className="font-extrabold text-base">{t('role selector worker title')}</p>
+                    <p className="text-gray-400 text-xs font-medium">{t('role selector worker subtitle')}</p>
                   </div>
                 </button>
               </div>
@@ -2527,7 +2537,7 @@ const AppInner: React.FC = () => {
                 onClick={handleLogout}
                 className="mt-6 text-sm text-gray-400 hover:text-gray-600 transition font-medium"
               >
-                ← Cerrar sesión
+                ← {t('logout')}
               </button>
             </div>
           </div>

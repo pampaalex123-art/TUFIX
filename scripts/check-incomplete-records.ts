@@ -93,6 +93,8 @@ function checkSourceGuards() {
   assert(!app.includes('Recreate user if missing'), 'login no longer recreates a missing client profile');
   assert(!app.includes('Restored service provider profile.'), 'login no longer writes fake worker defaults');
   assert(!app.includes("555-555-5555"), 'login no longer stores the placeholder phone number');
+  assert(!app.includes("regions: ['Downtown']"), 'worker signup no longer stores the Downtown placeholder region');
+  assert(app.includes('regions: []'), 'worker signup starts with an empty service-area list');
   assert(app.includes('decideLoginProfile'), 'login classifies missing and cross-role profiles');
   assert(app.includes("await updateDoc(profileRef, { activeSessionId: sessionId })"), 'session writes update an existing profile only');
   assert(!app.includes('setDoc(doc(db, primary, uid), { activeSessionId: sessionId }, { merge: true })'), 'session writes no longer merge-create a profile stub');

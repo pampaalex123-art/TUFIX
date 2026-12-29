@@ -26,6 +26,12 @@ const formatDate = (dateString: string): string => {
   return new Date(`${dateString}T12:00:00Z`).toLocaleDateString(appLocale(), options);
 }
 
+const formatRequestDate = (value: string): string => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString(appLocale(), { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
 const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ worker, jobRequests, invoices, onContactClient, onEditProfile, onSelectJob, onRaiseDispute, onViewDispute, t }) => {
   const invoiceMap = new Map<string, Invoice>((invoices ?? []).map(inv => [inv.jobId, inv]));
 
@@ -168,10 +174,12 @@ const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ worker, jobRequests, 
                           <p className="text-lg font-bold text-black">{request.user?.name || ''}</p>
                           {request.status === 'pending' && <span className="text-xs bg-yellow-100 text-yellow-800 font-medium px-2.5 py-0.5 rounded-full">{t('new_status')}</span>}
                           {request.status === 'accepted' && <span className="text-xs bg-green-100 text-green-800 font-medium px-2.5 py-0.5 rounded-full">{t('accepted_status')}</span>}
+                          {request.status === 'in_progress' && <span className="text-xs bg-purple-100 text-purple-800 font-medium px-2.5 py-0.5 rounded-full">{t('in_progress')}</span>}
+                          {request.status === 'worker_completed' && <span className="text-xs bg-indigo-100 text-indigo-800 font-medium px-2.5 py-0.5 rounded-full">{t('worker_completed')}</span>}
                           {request.status === 'completed' && <span className="text-xs bg-blue-100 text-blue-800 font-medium px-2.5 py-0.5 rounded-full">{t('completed_status')}</span>}
                            {isDisputeActive && <span className="text-xs bg-red-100 text-red-800 font-medium px-2.5 py-0.5 rounded-full">{t('disputed_status')}</span>}
                         </div>
-                        <p className="text-sm text-black mt-1">{request.user?.location || ''} &bull; {t('requested_on', { date: formatDate(request.date) })}</p>
+                        <p className="text-sm text-black mt-1">{request.user?.location || ''} &bull; {request.createdAt ? t('requested_on', { date: formatRequestDate(request.createdAt) }) : t('scheduled_for', { date: formatDate(request.date) })}</p>
                         
                         <div className="mt-2">
                           {isAvailable ? (

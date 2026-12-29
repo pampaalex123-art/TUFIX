@@ -66,7 +66,7 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
         {t('back')}
       </button>
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-xl p-8 space-y-6 border border-slate-200">
+      <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-xl p-4 sm:p-8 space-y-6 border border-slate-200 overflow-x-hidden">
         <div>
           <h1 className="text-3xl font-bold text-black">{t('create invoice')}</h1>
           <p className="text-black opacity-70 mt-2">
@@ -76,13 +76,13 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
 
         <div className="border-t border-slate-200 pt-6 space-y-3">
             {items.map((item, index) => (
-                <div key={index} className="flex items-center space-x-2">
+                <div key={index} className="flex items-center gap-2 min-w-0">
                     <input
                         type="text"
                         placeholder={t('item description placeholder')}
                         value={item.description}
                         onChange={(e) => handleItemChange(index, 'description', e.target.value)}
-                        className="flex-grow p-2 border border-gray-300 rounded-md shadow-sm sm:text-sm bg-white text-black"
+                        className="min-w-0 flex-1 p-2 border border-gray-300 rounded-md shadow-sm sm:text-sm bg-white text-black"
                     />
                     <div className="flex-shrink-0 relative">
                         <span className="absolute inset-y-0 left-0 pl-2 flex items-center text-[11px] font-semibold text-slate-400 pointer-events-none">{currency}</span>
@@ -91,7 +91,7 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
                             placeholder={t('amount')}
                             value={item.amount || ''}
                             onChange={(e) => handleItemChange(index, 'amount', e.target.value)}
-                            className="w-32 p-2 pl-12 border border-gray-300 rounded-md shadow-sm sm:text-sm bg-white text-black"
+                            className="w-24 sm:w-32 p-2 pl-10 sm:pl-12 border border-gray-300 rounded-md shadow-sm sm:text-sm bg-white text-black"
                             min="0"
                             step="0.01"
                         />
@@ -143,7 +143,7 @@ const CreateJobInvoice: React.FC<CreateJobInvoiceProps> = ({ job, worker, onBack
             >
               <div className="text-xl mb-1">🔄</div>
               {t('payment_type_monthly')}
-              <div className="text-xs font-normal mt-1 opacity-70">{t('payment_type_monthly_hint')}</div>
+              <div className="text-xs font-normal mt-1 opacity-70">{worker.country === 'bolivia' || currency === 'BOB' ? t('payment_type_monthly_hint_bolivia') : t('payment_type_monthly_hint')}</div>
             </button>
           </div>
           {paymentType === 'monthly' && (

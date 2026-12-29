@@ -161,7 +161,9 @@ function checkSafeService() {
   assert(safeService('Air Conditioning / Refrigeration Technician') === 'Air Conditioning / Refrigeration Technician', 'new AC category passes');
   assert(safeService('Niñera (noche)') === 'Niñera (noche)', 'ñ and parentheses pass');
   assert(safeService('Gas & Water') === 'Gas & Water', 'ampersand names pass');
+  assert(safeService('3D Modeling') === '3D Modeling', 'digit-leading service names pass');
 
+  assert(safeService('/Plumber') === null, 'leading punctuation is rejected');
   assert(safeService('<script>alert(1)</script>') === null, 'HTML/script angle brackets are rejected');
   assert(safeService('Plumber\nDROP') === null, 'newlines are rejected');
   assert(safeService('Plumber\u0000') === null, 'control characters are rejected');
@@ -169,6 +171,7 @@ function checkSafeService() {
 
   assert(notificationBody('Técnico de aire acondicionado / refrigeración').includes('Técnico de aire acondicionado / refrigeración'), 'notification keeps Spanish AC label');
   assert(notificationBody('Belleza y Estética').includes('Belleza y Estética'), 'notification keeps Belleza y Estética');
+  assert(notificationBody('3D Modeling').includes('3D Modeling'), 'notification keeps digit-leading service names');
   assert(!notificationBody('<img src=x onerror=alert(1)>').includes('<img'), 'XSS payload is omitted from notification copy');
 }
 
