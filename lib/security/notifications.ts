@@ -83,7 +83,7 @@ function asId(value: unknown): string | null {
 }
 
 const SAFE_SERVICE_MAX = 80;
-const SAFE_SERVICE_PATTERN = /^[\p{L}][\p{L}\p{N} /&().,'\-]{0,79}$/u;
+const SAFE_SERVICE_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} /&().,'\-]{0,79}$/u;
 
 export function safeService(service: string | null | undefined): string | null {
   if (!service) return null;

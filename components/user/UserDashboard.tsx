@@ -57,7 +57,7 @@ const WorkerCard: React.FC<{
                     <h3 className="text-base sm:text-lg font-bold text-black group-hover:text-purple-600 transition-colors truncate">{worker.name}</h3>
                     <p className="text-xs sm:text-sm text-purple-600 font-semibold truncate flex items-center gap-1">
                         <span className="text-sm">💼</span>
-                        {t('jobs_completed_label', { count: jobsCompletedCount })}
+                        {jobsCompletedCount === 1 ? t('jobs_completed_label_one') : t('jobs_completed_label', { count: jobsCompletedCount })}
                     </p>
                     <div className="flex items-center mt-1">
                         <StarRating rating={worker.rating || 0} />
@@ -286,7 +286,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-sm text-black">
                             <div><label className="font-semibold block mb-1 text-black">{t('region')}</label><select value={filters.region} onChange={e => handleFilterChange('region', e.target.value)} className="w-full p-2 border rounded-md"><option value="">{t('all regions')}</option>{uniqueRegions.map(r => <option key={r} value={r}>{r}</option>)}</select></div>
                             <div><label className="font-semibold block mb-1 text-black">{t('date available')}</label><input type="date" value={filters.date} onChange={e => handleFilterChange('date', e.target.value)} className="w-full p-2 border rounded-md" /></div>
-                            <div><label className="font-semibold block mb-1 text-black">{t('min rating')}</label><select value={filters.rating} onChange={e => handleFilterChange('rating', Number(e.target.value))} className="w-full p-2 border rounded-md"><option value="0">{t('any rating')}</option>{[4,3,2,1].map(r => <option key={r} value={r}>{r} ★ &amp; Up</option>)}</select></div>
+                            <div><label className="font-semibold block mb-1 text-black">{t('min rating')}</label><select value={filters.rating} onChange={e => handleFilterChange('rating', Number(e.target.value))} className="w-full p-2 border rounded-md"><option value="0">{t('any rating')}</option>{[4,3,2,1].map(r => <option key={r} value={r}>{t('rating and up', { rating: r })}</option>)}</select></div>
                             <div><label className="font-semibold block mb-1 text-black">{t('price range')}</label><div className="flex space-x-2"><input type="number" placeholder={t('min price')} value={filters.priceMin} onChange={e => handleFilterChange('priceMin', e.target.value)} className="w-1/2 p-2 border rounded-md" /><input type="number" placeholder={t('max price')} value={filters.priceMax} onChange={e => handleFilterChange('priceMax', e.target.value)} className="w-1/2 p-2 border rounded-md" /></div></div>
                             <div><label className="font-semibold block mb-1 text-black">{t('number of reviews')}</label><div className="flex space-x-2"><input type="number" placeholder={t('min reviews')} value={filters.reviewsMin} onChange={e => handleFilterChange('reviewsMin', e.target.value)} className="w-1/2 p-2 border rounded-md" /><input type="number" placeholder={t('max reviews')} value={filters.reviewsMax} onChange={e => handleFilterChange('reviewsMax', e.target.value)} className="w-1/2 p-2 border rounded-md" /></div></div>
                             {specialtyOptions.length > 0 && (

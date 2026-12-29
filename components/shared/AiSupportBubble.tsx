@@ -287,7 +287,7 @@ const AiSupportBubble: React.FC<AiSupportBubbleProps> = ({
       <button
         ref={toggleRef}
         onClick={() => setIsOpen(!isOpen)}
-        className="fixed top-20 right-4 z-50 w-10 h-10 rounded-full bg-gradient-to-br from-pink-500 to-purple-700 shadow-2xl flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-transparent focus:ring-white transition-transform hover:scale-110"
+        className={`fixed top-20 right-4 z-50 w-10 h-10 rounded-full bg-gradient-to-br from-pink-500 to-purple-700 shadow-2xl flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-transparent focus:ring-white transition-transform hover:scale-110 ${isOpen ? 'sm:hidden' : ''}`}
         aria-label={isOpen ? t('close ai support chat') : t('open ai support chat')}
       >
         <div className="transition-transform duration-300 ease-in-out" style={{ transform: isOpen ? 'rotate(180deg) scale(0.75)' : 'rotate(0deg)' }}>

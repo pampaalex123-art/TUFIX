@@ -4,7 +4,7 @@ import StarRating from '../common/StarRating';
 import ClientAvailabilityPanel from './ClientAvailabilityPanel';
 import { formatCurrency } from '../../constants';
 import { asArray, safeRating } from '../../utils/profileSafe';
-import { toLocalDateString } from '../../utils/time';
+import { formatReviewDate, toLocalDateString } from '../../utils/time';
 
 export type BookNowSelection = { date?: string; time?: string };
 
@@ -54,7 +54,7 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({
                   <StarRating rating={rating} />
                   <span className="text-black ml-2 font-semibold">{rating.toFixed(1)}</span>
                 </div>
-                <span className="text-black">({reviews.length} {t('reviews')})</span>
+                <span className="text-black">({reviews.length} {reviews.length === 1 ? t('review_singular') : t('reviews')})</span>
               </div>
               <p className="text-xl sm:text-2xl font-bold text-black mt-4">{worker.avgJobCost ? formatCurrency(worker.avgJobCost.amount, worker.avgJobCost.currency) : t('price not available')}<span className="text-sm sm:text-base font-normal text-black"> {t('job avg')}</span></p>
             </div>
@@ -101,6 +101,7 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({
                         </div>
                     </div>
                 )}
+                {regions.length > 0 && (
                 <div>
                     <h3 className="text-xl font-bold text-black mb-3">{t('service areas')}</h3>
                     <div className="flex flex-wrap gap-2">
@@ -109,6 +110,7 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({
                     ))}
                     </div>
                 </div>
+                )}
             </div>
           </div>
         </div>
@@ -122,7 +124,7 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({
                 <div>
                   <div className="flex items-center justify-between">
                      <p className="font-bold text-black">{review.author}</p>
-                     <span className="text-sm text-black">{review.date}</span>
+                     <span className="text-sm text-black">{formatReviewDate(review.date)}</span>
                   </div>
                   <StarRating rating={review.rating} />
                   <p className="text-black mt-2">{review.comment}</p>

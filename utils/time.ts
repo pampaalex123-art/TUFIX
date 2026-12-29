@@ -28,6 +28,32 @@ export function appLocale(language?: string): string {
   return lang === 'en' ? 'en-US' : 'es-BO';
 }
 
+const ENGLISH_MONTHS: Record<string, number> = {
+  january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
+  july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+};
+
+/** Show stored review dates in the current language. Unparsed legacy values stay as stored. */
+export function formatReviewDate(value: string | undefined, language?: string): string {
+  if (!value) return '';
+  const locale = appLocale(language);
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}/.test(trimmed)) {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+    }
+  }
+  const english = /^([A-Za-z]+)\s+(\d{4})$/.exec(trimmed);
+  if (english) {
+    const month = ENGLISH_MONTHS[english[1].toLowerCase()];
+    if (month !== undefined) {
+      return new Date(Number(english[2]), month, 1).toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+    }
+  }
+  return value;
+}
+
 export function formatDistanceToNow(dateString: string, t: (key: string) => string): string {
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return t('unknown date');

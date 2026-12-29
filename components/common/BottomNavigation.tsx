@@ -62,7 +62,7 @@ const BottomNavigation: React.FC<BottomNavigationProps> = ({ userType, activeScr
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-50 pb-safe shadow-[0_-4px_10px_rgba(0,0,0,0.05)]">
-      <div className="flex justify-around items-center h-16">
+      <div className="flex justify-around items-center h-16 px-1">
         {navItems.map((item) => (
           <button
             key={item.id}
@@ -79,7 +79,7 @@ const BottomNavigation: React.FC<BottomNavigationProps> = ({ userType, activeScr
             }`}
           >
             {item.icon}
-            <span className="text-[10px] mt-1 font-medium uppercase tracking-wider">{item.label}</span>
+            <span className="text-[10px] mt-1 px-0.5 font-medium uppercase tracking-wide truncate max-w-full">{item.label}</span>
           </button>
         ))}
       </div>

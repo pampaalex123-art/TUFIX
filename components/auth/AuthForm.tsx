@@ -297,8 +297,8 @@ const AuthForm: React.FC<AuthFormProps> = ({ userType, onLogin, onSignUp, onForg
       
       {userType !== 'admin' && (
         <p className="text-center text-sm text-black mt-6">
-            {mode === 'login' ? t('dont_have_account') : t('already_have_account')}
-            <button onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }} className="font-semibold text-purple-600 hover:underline ml-1">
+            {mode === 'login' ? t('dont_have_account') : t('already_have_account')}{' '}
+            <button onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(''); }} className="font-semibold text-purple-600 hover:underline">
             {mode === 'login' ? t('signup') : t('login')}
             </button>
         </p>

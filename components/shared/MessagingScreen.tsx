@@ -349,7 +349,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
 
   return (
     <>
-      <div className="container mx-auto max-w-3xl">
+      <div className="container mx-auto max-w-3xl w-full min-w-0 overflow-x-hidden">
          <button onClick={onBack} className="flex items-center text-black hover:text-purple-600 font-semibold mb-4">
           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 mr-2">
             <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
@@ -357,7 +357,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
           {t('back')}
         </button>
 
-        <div className="bg-white rounded-xl shadow-lg flex flex-col" style={{height: 'calc(100dvh - 260px)'}}>
+        <div className="bg-white rounded-xl shadow-lg flex flex-col w-full min-w-0 overflow-hidden" style={{height: 'calc(100dvh - 260px)'}}>
           {isReadOnly && (
             <div className="bg-yellow-100 text-yellow-800 text-sm font-semibold p-2 text-center flex items-center justify-center space-x-2">
               <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path d="M10 12a2 2 0 100-4 2 2 0 000 4z" /><path fillRule="evenodd" d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.022 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z" clipRule="evenodd" /></svg>
@@ -432,7 +432,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
 
           {/* Input Form */}
           {!isReadOnly && (
-            <div className="p-4 border-t">
+            <div className="p-3 sm:p-4 border-t min-w-0">
               {mediaPreview ? (
                   <div className="flex items-center space-x-3 mb-2">
                       {mediaPreview.type === 'video' ? (
@@ -476,9 +476,9 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
                       </div>
                   </div>
               ) : (
-                  <form onSubmit={handleTextSubmit} className="flex items-center space-x-2">
+                  <form onSubmit={handleTextSubmit} className="flex items-center gap-2 min-w-0 w-full">
                     <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept="image/*,video/*" className="hidden" />
-                    <button type="button" onClick={() => fileInputRef.current?.click()} className="p-2 text-black hover:text-purple-600 rounded-full hover:bg-slate-100 transition">
+                    <button type="button" onClick={() => fileInputRef.current?.click()} className="p-2 text-black hover:text-purple-600 rounded-full hover:bg-slate-100 transition flex-shrink-0">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
                     </button>
                     <input
@@ -486,7 +486,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
                       value={newMessage}
                       onChange={(e) => setNewMessage(e.target.value)}
                       placeholder={t('ask placeholder')}
-                      className="flex-1 p-3 border border-slate-300 rounded-full focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition bg-white text-black placeholder-slate-400"
+                      className="min-w-0 flex-1 p-3 border border-slate-300 rounded-full focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition bg-white text-black placeholder-slate-400"
                     />
                     <button type="submit" className="bg-purple-600 text-white font-bold p-3 rounded-full hover:bg-purple-700 transition flex-shrink-0">
                       <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" transform="rotate(-45 12 12) translate(-2 -2)" /></svg>

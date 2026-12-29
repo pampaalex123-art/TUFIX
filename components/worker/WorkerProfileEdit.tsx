@@ -1,6 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useToast } from '../common/Toast';
-import { Worker, ServiceCategory, DayOfWeek, PaymentMethods } from '../../types';
+import { Worker, ServiceCategory, DayOfWeek } from '../../types';
 import { JOB_TYPE_OPTIONS, CURRENCIES, ARGENTINA_ENABLED, inferMarketplaceCountry, marketplaceCountryOptions } from '../../constants';
 // FIX: The file 'components/shared/LoginScreen.tsx' was missing. It has been created with the 'useTranslations' hook.
 import { Language } from '../shared/LoginScreen';
@@ -207,7 +207,8 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
       const field = name === 'avgJobCostAmount' ? 'amount' : 'currency';
       setFormData(prev => ({ ...prev, avgJobCost: { ...prev.avgJobCost, [field]: field === 'amount' ? Number(value) : value }}));
     } else if (name.startsWith('paymentMethod_')) {
-      const field = name.replace('paymentMethod_', '') as keyof PaymentMethods;
+      const field = name.replace('paymentMethod_', '');
+      if (field === 'cardNumber' || field === 'cardExpiry' || field === 'cardName' || field === 'card') return;
       setFormData(prev => ({ ...prev, paymentMethods: { ...(prev.paymentMethods || {}), [field]: value }}));
     } else {
       setFormData(prev => ({ ...prev, [name]: value, ...(name === 'service' && { jobTypes: [] }) }));
@@ -326,28 +327,42 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
       });
   };
 
+  const paymentMethodsForSave = () => {
+    const stored = (safeWorker.paymentMethods || {}) as Record<string, unknown>;
+    const next = { ...((formData.paymentMethods || {}) as Record<string, unknown>) };
+    for (const key of ['cardNumber', 'cardExpiry', 'cardName'] as const) {
+      if (typeof stored[key] === 'string' && stored[key]) next[key] = stored[key];
+      else delete next[key];
+    }
+    if (stored.card === true) next.card = true;
+    else delete next.card;
+    return next as Worker['paymentMethods'];
+  };
+
+  const profileForSave = (): Worker => ({ ...formData, paymentMethods: paymentMethodsForSave() });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setQrSaveError(null);
     const qrSelected = !!(formData.paymentMethods as any)?.qr;
     if (!qrSelected) {
-      onSave(formData);
+      onSave(profileForSave());
       return;
     }
     if (!pendingQr?.imageDataUrl || !pendingQr.payload) {
-      onSave(formData);
+      onSave(profileForSave());
       showToast(t('qr profile saved qr pending'), 'warning');
       return;
     }
     const uid = auth.currentUser?.uid;
     if (!uid || uid !== safeWorker.id) {
-      onSave(formData);
+      onSave(profileForSave());
       showToast(t('qr worker auth required'), 'error');
       return;
     }
     const liveCheck = validateQrPayload({ payload: pendingQr.payload, providedExpiry: pendingQr.providedExpiry });
     if (!liveCheck.ok) {
-      onSave(formData);
+      onSave(profileForSave());
       showToast(t('qr save blocked expired'), 'warning');
       return;
     }
@@ -365,11 +380,11 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
       };
       await saveWorkerPaymentQr(safeWorker.id, record);
       setExistingQr(record);
-      onSave(formData);
+      onSave(profileForSave());
     } catch (error: any) {
       const message = error?.message || t('qr save failed');
       setQrSaveError(`${t('qr save failed rules')} ${message}`);
-      onSave(formData);
+      onSave(profileForSave());
       showToast(t('qr profile saved qr pending'), 'warning');
     }
   };
@@ -508,7 +523,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                         }}
                         className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 disabled:opacity-50"
                       >
-                        <option value="">🏘️ Seleccionar barrio</option>
+                        <option value="">{t('select neighborhood')}</option>
                         {selectedCity === 'Buenos Aires' && ['Palermo','Recoleta','Belgrano','Caballito','Flores','San Telmo','La Boca','Almagro','Villa Crespo','Barracas','Núñez','Saavedra','Colegiales','Chacarita','Villa del Parque','Mataderos','Liniers','Villa Devoto','Villa Urquiza','Parque Chacabuco'].map(n => <option key={n} value={`${selectedCity} - ${n}`}>{n}</option>)}
                         {selectedCity === 'Córdoba' && ['Nueva Córdoba','Güemes','Alta Córdoba','Villa Cabrera','Cerro de las Rosas','Argüello','Villa El Libertador','San Vicente','Buen Pastor','Urca','Cofico','General Paz','Pueyrredón','Juniors','Jardín','Parque Vélez Sársfield','Empalme','Talleres','Maipú','Centro'].map(n => <option key={n} value={`${selectedCity} - ${n}`}>{n}</option>)}
                         {selectedCity === 'Rosario' && ['Centro','Pichincha','República de la Sexta','Echesortu','Alberdi','Belgrano','La Florida','Parque Casas','Fisherton','Puerto Norte','Tablada','Saladillo','Triángulo','Refinería','Las Flores','Rambla Catalunya','Ludueña','Las Palmeras','Zona Norte','Zona Sur'].map(n => <option key={n} value={`${selectedCity} - ${n}`}>{n}</option>)}
@@ -518,7 +533,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                         {selectedCity === 'La Paz' && ['Sopocachi','Miraflores','San Pedro','Obrajes','Calacoto','La Florida','Irpavi','Achumani','Cota Cota','Mallasa','Villa Fátima','Max Paredes','Periférica','Centro','Zona Sur','Zona Norte'].map(n => <option key={n} value={`${selectedCity} - ${n}`}>{n}</option>)}
                         {selectedCity === 'Cochabamba' && ['Queru Queru','Sarco','Temporal','Mayorazgo','Alalay','Colcapirhua Sur','Tiquipaya Norte','Pacata','Tupuraya','Cala Cala','El Paso','Muyurina','Valle Hermoso','Hipódromo','Entre Ríos'].map(n => <option key={n} value={`${selectedCity} - ${n}`}>{n}</option>)}
                         {selectedCity === 'El Alto' && ['Ciudad Satélite','Villa Dolores','Río Seco','16 de Julio','Ventilla','Senkata','Ballivián','Rosas Pampa','Santiago II','Huayna Potosí'].map(n => <option key={n} value={`${selectedCity} - ${n}`}>{n}</option>)}
-                        {selectedCity && !['Buenos Aires','Córdoba','Rosario','Mendoza','La Plata','Santa Cruz de la Sierra','La Paz','Cochabamba','El Alto'].includes(selectedCity) && <option value={selectedCity}>Agregar toda la ciudad</option>}
+                        {selectedCity && !['Buenos Aires','Córdoba','Rosario','Mendoza','La Plata','Santa Cruz de la Sierra','La Paz','Cochabamba','El Alto'].includes(selectedCity) && <option value={selectedCity}>{t('add entire city')}</option>}
                       </select>
                     </div>
                     <div className="flex gap-2 mb-3">
@@ -527,7 +542,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                         value={newRegion}
                         onChange={e => setNewRegion(e.target.value)}
                         onKeyDown={handleAddRegion}
-                        placeholder="O escribí tu propio barrio y presioná Enter..."
+                        placeholder={t('custom neighborhood placeholder')}
                         className="flex-1 p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500"
                       />
                       <button
@@ -551,11 +566,10 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                     <p className="text-xs text-slate-400 mb-3">{t('qr payout methods hint')}</p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {[
-                        { id: 'mercadopago', label: 'Mercado Pago', icon: '💳', desc: 'Recibí pagos vía Mercado Pago' },
+                        { id: 'mercadopago', label: 'Mercado Pago', icon: '💳', desc: t('payout method mercadopago desc') },
                         { id: 'qr', label: t('qr method checkbox'), icon: '📲', desc: t('qr method checkbox desc') },
-                        { id: 'bank', label: 'Transferencia Bancaria', icon: '🏦', desc: 'Directo a tu cuenta bancaria' },
-                        { id: 'stripe', label: 'Stripe', icon: '💰', desc: 'Pagos internacionales con Stripe' },
-                        { id: 'card', label: 'Tarjeta Predeterminada', icon: '💳', desc: 'Cobro a tarjeta guardada' },
+                        { id: 'bank', label: t('payout method bank'), icon: '🏦', desc: t('payout method bank desc') },
+                        { id: 'stripe', label: 'Stripe', icon: '💰', desc: t('payout method stripe desc') },
                       ].map(method => (
                         <label key={method.id} className={`flex items-center gap-3 p-3 rounded-lg border-2 cursor-pointer transition ${(formData.paymentMethods as any)?.[method.id] ? 'border-purple-500 bg-purple-50' : 'border-slate-200 bg-slate-50'}`}>
                           <input
@@ -584,20 +598,10 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                     )}
                     {(formData.paymentMethods as any)?.bank && (
                       <div className="mt-3 p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                        <p className="text-xs font-semibold text-slate-600 mb-2">Datos bancarios</p>
-                        <input type="text" placeholder="Banco" name="paymentMethod_bankName" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
-                        <input type="text" placeholder={selectedCountry === 'argentina' ? 'Número de cuenta / CBU / CVU' : (language === 'en' ? 'Bank account / QR' : 'Número de cuenta bancaria / QR')} name="paymentMethod_bankAccount" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
-                        <input type="text" placeholder="Alias (opcional)" name="paymentMethod_bankAlias" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
-                      </div>
-                    )}
-                    {(formData.paymentMethods as any)?.card && (
-                      <div className="mt-3 p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                        <p className="text-xs font-semibold text-slate-600 mb-2">Datos de tarjeta</p>
-                        <input type="text" placeholder="Número de tarjeta" name="paymentMethod_cardNumber" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
-                        <div className="flex gap-2">
-                          <input type="text" placeholder="MM/AA" name="paymentMethod_cardExpiry" onChange={handleChange} className="w-1/2 p-2 bg-white border border-slate-200 rounded-lg text-sm" />
-                          <input type="text" placeholder="Nombre en tarjeta" name="paymentMethod_cardName" onChange={handleChange} className="w-1/2 p-2 bg-white border border-slate-200 rounded-lg text-sm" />
-                        </div>
+                        <p className="text-xs font-semibold text-slate-600 mb-2">{t('bank details')}</p>
+                        <input type="text" placeholder={t('bank name')} name="paymentMethod_bankName" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
+                        <input type="text" placeholder={selectedCountry === 'argentina' ? t('bank account argentina') : t('bank account bolivia')} name="paymentMethod_bankAccount" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
+                        <input type="text" placeholder={t('bank alias optional')} name="paymentMethod_bankAlias" onChange={handleChange} className="block w-full p-2 bg-white border border-slate-200 rounded-lg text-sm" />
                       </div>
                     )}
                 </div>
@@ -606,25 +610,25 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
 
         {/* Certificates & Degrees */}
         <div className="pt-8 border-t border-slate-200">
-          <h2 className="text-xl font-bold text-slate-900 mb-4">Títulos y Certificados</h2>
-          <p className="text-sm text-slate-500 mb-4">Sube tus títulos, diplomas o certificados de formación. Estos se mostrarán en tu perfil público y aumentarán la confianza de los clientes.</p>
+          <h2 className="text-xl font-bold text-slate-900 mb-4">{t('certificates title')}</h2>
+          <p className="text-sm text-slate-500 mb-4">{t('certificates hint')}</p>
           <div className="space-y-3">
             {asArray<string>(formData.certificates).map((url: string, i: number) => (
               <div key={i} className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg p-3">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-green-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-green-700 font-medium flex-1 truncate">Certificado {i + 1}</a>
+                <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-green-700 font-medium flex-1 truncate">{t('certificate n', { n: i + 1 })}</a>
                 <button
                   type="button"
                   onClick={() => setFormData(prev => ({ ...prev, certificates: asArray<string>(prev.certificates).filter((_, idx) => idx !== i) }))}
                   className="text-red-500 hover:text-red-700 text-xs"
                 >
-                  Eliminar
+                  {t('remove')}
                 </button>
               </div>
             ))}
             <label className="flex items-center gap-2 cursor-pointer w-full border-2 border-dashed border-slate-300 hover:border-purple-400 rounded-lg p-4 transition">
               <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-              <span className="text-sm text-slate-500">Subir certificado (JPG, PNG o PDF)</span>
+              <span className="text-sm text-slate-500">{t('upload certificate')}</span>
               <input
                 type="file"
                 accept="image/*,application/pdf"
