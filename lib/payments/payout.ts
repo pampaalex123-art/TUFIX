@@ -6,7 +6,7 @@ import { applyCors, bearerToken } from '../http.js';
 import { hasAdminClaim } from '../security/adminClaim.js';
 import { chargeFromInvoice } from './amounts.js';
 import { resolvePaymentCurrency } from './currency.js';
-import { canApprovePayout } from './escrowState.js';
+import { canApprovePayoutForJob, canRejectPayout } from './escrowState.js';
 
 export interface PayoutDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;
@@ -25,7 +25,7 @@ export interface PayoutDeps {
         tufixFee: number;
       }
   >;
-  rejectPayout: (jobId: string) => Promise<void>;
+  rejectPayout: (jobId: string) => Promise<{ ok: true } | { ok: false; status: number; error: string }>;
   releaseClaim: (jobId: string) => Promise<void>;
   transferToWorker: (input: {
     workerId: string;
@@ -99,13 +99,13 @@ export function productionPayoutDeps(): PayoutDeps {
         const jobSnap = await tx.get(jobRef);
         if (!jobSnap.exists) return { kind: 'missing_job' as const };
         const job = jobSnap.data() as Record<string, unknown>;
+        const disputeQuery = db().collection('disputes').where('jobId', '==', jobId);
+        const disputeSnap = await tx.get(disputeQuery);
+        const disputes = disputeSnap.docs.map((docSnap) => docSnap.data() as Record<string, unknown>);
         const disputeId = typeof job.disputeId === 'string' ? job.disputeId : '';
-        if (disputeId) {
-          const disputeSnap = await tx.get(db().collection('disputes').doc(disputeId));
-          const disputeStatus = disputeSnap.exists ? disputeSnap.data()?.status : 'open';
-          if (disputeStatus !== 'resolved') {
-            return { kind: 'rejected' as const, error: 'Payout is blocked while a dispute is open' };
-          }
+        if (disputeId && !disputeSnap.docs.some((docSnap) => docSnap.id === disputeId)) {
+          const linked = await tx.get(db().collection('disputes').doc(disputeId));
+          disputes.push(linked.exists ? (linked.data() as Record<string, unknown>) : { status: 'open' });
         }
         const invoiceId = typeof job.invoiceId === 'string' ? job.invoiceId : '';
         if (!invoiceId) return { kind: 'missing_invoice' as const };
@@ -125,10 +125,14 @@ export function productionPayoutDeps(): PayoutDeps {
           return { kind: 'rejected' as const, error: 'Invoice does not belong to this job' };
         }
 
-        const gate = canApprovePayout({
+        const gate = canApprovePayoutForJob({
           invoiceStatus: charge.status,
           adminPayoutStatus: typeof job.adminPayoutStatus === 'string' ? job.adminPayoutStatus : '',
           recoverProcessing: options?.recoverProcessing === true,
+          clientConfirmed: job.client_confirmed,
+          workerConfirmed: job.worker_confirmed,
+          jobStatus: job.status,
+          disputes,
         });
         const { workerAmount, tufixFee } = splitPayoutFromInvoice(charge.total, charge.platformFee);
         if (gate.ok === false) return { kind: 'rejected' as const, error: gate.error };
@@ -157,9 +161,29 @@ export function productionPayoutDeps(): PayoutDeps {
       });
     },
     rejectPayout: async (jobId) => {
-      await db().collection('jobRequests').doc(jobId).update({
-        adminPayoutStatus: 'rejected',
-        adminReviewedAt: new Date().toISOString(),
+      return db().runTransaction(async (tx) => {
+        const jobRef = db().collection('jobRequests').doc(jobId);
+        const jobSnap = await tx.get(jobRef);
+        if (!jobSnap.exists) return { ok: false as const, status: 404, error: 'Job not found' };
+        const job = jobSnap.data() as Record<string, unknown>;
+        const invoiceId = typeof job.invoiceId === 'string' ? job.invoiceId : '';
+        let invoiceStatus = '';
+        if (invoiceId) {
+          const invoiceSnap = await tx.get(db().collection('invoices').doc(invoiceId));
+          invoiceStatus = invoiceSnap.exists && typeof invoiceSnap.data()?.status === 'string'
+            ? String(invoiceSnap.data()?.status)
+            : '';
+        }
+        const gate = canRejectPayout({
+          adminPayoutStatus: typeof job.adminPayoutStatus === 'string' ? job.adminPayoutStatus : '',
+          invoiceStatus,
+        });
+        if (gate.ok === false) return { ok: false as const, status: 409, error: gate.error };
+        tx.update(jobRef, {
+          adminPayoutStatus: 'rejected',
+          adminReviewedAt: new Date().toISOString(),
+        });
+        return { ok: true as const };
       });
     },
     releaseClaim: async (jobId) => {
@@ -250,7 +274,8 @@ export async function handleApprovePayout(
     if (!jobId || !action) return res.status(400).json({ error: 'jobId and action are required' });
 
     if (action === 'reject') {
-      await deps.rejectPayout(jobId);
+      const rejected = await deps.rejectPayout(jobId);
+      if (rejected.ok === false) return res.status(rejected.status).json({ error: rejected.error });
       return res.status(200).json({ success: true, message: 'Payout rejected' });
     }
     if (action !== 'approve' && action !== 'record_manual') {

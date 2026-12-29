@@ -33,6 +33,7 @@ import { useLocalStorage } from './hooks/useLocalStorage';
 import { useFirestoreCollection } from './hooks/useFirestoreCollection';
 import { auth, db, messaging } from './firebase';
 import { apiUrl, authorizedJsonHeaders } from './utils/api';
+import { nextDisputeFundState } from './lib/payments/disputeFunds';
 import type { NotificationTemplateId } from './utils/notificationTemplates';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
@@ -1615,6 +1616,9 @@ const AppInner: React.FC = () => {
 
     const job = jobRequests.find(j => j.id === jobId);
     if (!job) return;
+    if (status === 'worker_completed' && auth.currentUser?.uid !== job.workerId) {
+      return;
+    }
 
     try {
       // Update Firestore
@@ -1667,12 +1671,11 @@ const AppInner: React.FC = () => {
     const job = jobRequests.find(j => j.id === jobId);
     if (!job) return;
 
-    if (job.disputeId) {
-        const dispute = disputes.find(d => d.id === job.disputeId);
-        if (dispute && dispute.status !== 'resolved') {
-            showAlert(t('cannot release payment while dispute is active'));
-            return;
-        }
+    const openDispute = disputes.find(d => d.jobId === jobId && d.status !== 'resolved')
+      || (job.disputeId ? disputes.find(d => d.id === job.disputeId && d.status !== 'resolved') : undefined);
+    if (openDispute || (job.disputeId && !disputes.find(d => d.id === job.disputeId))) {
+        showAlert(t('cannot release payment while dispute is active'));
+        return;
     }
 
     // Find invoice by invoiceId OR by jobId as fallback
@@ -1969,6 +1972,9 @@ const AppInner: React.FC = () => {
   const handleRaiseDispute = async (jobId: string, reason: string) => {
     const job = jobRequests.find(j => j.id === jobId);
     if (!job) return;
+    if (job.disputeId) {
+      return;
+    }
     if (!reason.trim()) {
       showToast(t('provide dispute reason alert'), 'warning');
       return;
@@ -2059,32 +2065,19 @@ const AppInner: React.FC = () => {
       const resolvedBy = auth.currentUser?.uid || currentAdminId;
       const fundResolution = { action: fundAction, refundAmount: partialAmount };
 
-      let newInvoiceStatus: Invoice['status'] = invoice.status;
-      let newTransactionStatus: Transaction['status'] = 'held';
-      let refundAmount: number | undefined = undefined;
-
-      switch(fundAction) {
-          case 'release_full':
-              // Bolivia QR payouts stay held so the admin can record the manual transfer.
-              if (invoice.currency === 'BOB') {
-                newInvoiceStatus = invoice.status === 'held' ? 'held' : invoice.status;
-                newTransactionStatus = 'held';
-              } else {
-                newInvoiceStatus = 'released';
-                newTransactionStatus = 'released';
-              }
-              break;
-          case 'refund_full':
-              newInvoiceStatus = 'refunded';
-              newTransactionStatus = 'refunded';
-              refundAmount = invoice.total;
-              break;
-          case 'refund_partial':
-              newInvoiceStatus = 'partially_refunded';
-              newTransactionStatus = 'partially_refunded';
-              refundAmount = partialAmount;
-              break;
-      }
+      const relatedTx = transactions.find(t => t.invoiceId === invoice.id);
+      const fundState = nextDisputeFundState({
+        invoice,
+        job: { adminPayoutStatus: job.adminPayoutStatus },
+        transaction: relatedTx,
+        fundAction,
+        partialAmount,
+      });
+      const newInvoiceStatus = fundState.invoiceStatus as Invoice['status'];
+      const newTransactionStatus = fundState.transactionStatus as Transaction['status'];
+      const refundAmount = fundAction === 'refund_full' && !fundState.invoiceUnchanged
+        ? invoice.total
+        : fundState.refundAmount;
 
       try {
         await updateDoc(doc(db, 'disputes', disputeId), {
@@ -2094,14 +2087,15 @@ const AppInner: React.FC = () => {
           resolvedBy,
           fundResolution,
         });
-        await updateDoc(doc(db, 'invoices', invoice.id), {
-          status: newInvoiceStatus,
-          ...(newInvoiceStatus === 'released' || newInvoiceStatus === 'refunded' || newInvoiceStatus === 'partially_refunded'
-            ? { releasedAt: now }
-            : {}),
-        });
-        const relatedTx = transactions.find(t => t.invoiceId === invoice.id);
-        if (relatedTx) {
+        if (!fundState.invoiceUnchanged) {
+          await updateDoc(doc(db, 'invoices', invoice.id), {
+            status: newInvoiceStatus,
+            ...(newInvoiceStatus === 'released' || newInvoiceStatus === 'refunded' || newInvoiceStatus === 'partially_refunded'
+              ? { releasedAt: now }
+              : {}),
+          });
+        }
+        if (relatedTx && !fundState.transactionUnchanged) {
           await updateDoc(doc(db, 'transactions', relatedTx.id), {
             status: newTransactionStatus,
             releasedAt: now,
@@ -2122,8 +2116,12 @@ const AppInner: React.FC = () => {
           resolvedBy,
           fundResolution,
       } : d));
-      setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: newInvoiceStatus, releasedAt: now } : i));
-      setTransactions(prev => prev.map(t => t.invoiceId === invoice.id ? { ...t, status: newTransactionStatus, releasedAt: now, refundAmount } : t));
+      if (!fundState.invoiceUnchanged) {
+        setInvoices(prev => prev.map(i => i.id === invoice.id ? { ...i, status: newInvoiceStatus, releasedAt: now } : i));
+      }
+      if (!fundState.transactionUnchanged) {
+        setTransactions(prev => prev.map(t => t.invoiceId === invoice.id ? { ...t, status: newTransactionStatus, releasedAt: now, refundAmount } : t));
+      }
 
       [job.user.id, job.workerId].forEach(userId => {
         void sendNotification({ template: 'dispute_resolved', recipientId: userId, jobId: job.id, entityId: disputeId });
