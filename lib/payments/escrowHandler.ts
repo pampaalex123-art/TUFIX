@@ -5,6 +5,8 @@ import { hasAdminClaim } from '../security/adminClaim.js';
 import { chargeFromInvoice, invoiceClientId } from './amounts.js';
 import { canAdminConfirmBolivia, canConfirmCompletionDuringDispute, canConfirmHeldJob, canSubmitBoliviaPayment } from './escrowState.js';
 import { holdInvoiceFromVerifiedPayment } from './holdInvoice.js';
+import { matchingDisputesForJob } from './jobParties.js';
+import { handleRaiseDispute } from './disputeActions.js';
 
 export interface EscrowDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;
@@ -99,11 +101,18 @@ export function productionEscrowDeps(): EscrowDeps {
           const jobSnap = await tx.get(jobRef);
           const disputeQuery = db().collection('disputes').where('jobId', '==', jobId);
           const disputeSnap = await tx.get(disputeQuery);
-          const disputes = disputeSnap.docs.map((docSnap) => docSnap.data() as Record<string, unknown>);
-          const linkedDisputeId = typeof jobSnap.data()?.disputeId === 'string' ? String(jobSnap.data()?.disputeId) : '';
+          const jobData = (jobSnap.data() || {}) as Record<string, unknown>;
+          const disputes = matchingDisputesForJob(
+            jobId,
+            jobData,
+            disputeSnap.docs.map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() as Record<string, unknown>) })),
+          );
+          const linkedDisputeId = typeof jobData.disputeId === 'string' ? String(jobData.disputeId) : '';
           if (linkedDisputeId && !disputeSnap.docs.some((docSnap) => docSnap.id === linkedDisputeId)) {
             const linked = await tx.get(db().collection('disputes').doc(linkedDisputeId));
-            disputes.push(linked.exists ? (linked.data() as Record<string, unknown>) : { status: 'open' });
+            if (linked.exists && matchingDisputesForJob(jobId, jobData, [{ id: linked.id, ...(linked.data() as Record<string, unknown>) }]).length > 0) {
+              disputes.push(linked.data() as Record<string, unknown>);
+            }
           }
           const disputeGate = canConfirmCompletionDuringDispute({ disputes });
           if (disputeGate.ok === false) throw new Error(disputeGate.error);
@@ -147,6 +156,9 @@ export async function handleEscrowAction(
   if (!caller.uid) return res.status(401).json({ error: 'Unauthorized' });
 
   const action = typeof req.body?.action === 'string' ? req.body.action : '';
+  if (action === 'raise_dispute') {
+    return handleRaiseDispute(req, res);
+  }
   const invoiceId = typeof req.body?.invoiceId === 'string' ? req.body.invoiceId.trim() : '';
   if (!invoiceId) return res.status(400).json({ error: 'invoiceId is required' });
 
@@ -187,9 +199,14 @@ export async function handleEscrowAction(
         return res.status(403).json({ error: 'Only the invoice client can confirm completion' });
       }
       const job = charge.jobId ? await deps.loadJob(charge.jobId) : null;
-      const disputes = charge.jobId ? await deps.loadDisputesForJob(charge.jobId) : [];
+      const disputes = charge.jobId
+        ? matchingDisputesForJob(charge.jobId, job, await deps.loadDisputesForJob(charge.jobId))
+        : [];
       if (job?.disputeId && typeof job.disputeId === 'string' && !disputes.some((item) => item.id === job.disputeId)) {
-        disputes.push({ id: job.disputeId, status: 'open' });
+        const linked = (await deps.loadDisputesForJob(charge.jobId)).find((item) => item.id === job.disputeId);
+        if (linked && matchingDisputesForJob(charge.jobId, job, [linked]).length > 0) {
+          disputes.push(linked);
+        }
       }
       const disputeGate = canConfirmCompletionDuringDispute({ disputes });
       if (disputeGate.ok === false) return res.status(409).json({ error: disputeGate.error });

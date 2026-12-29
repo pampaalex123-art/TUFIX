@@ -12,7 +12,9 @@ service cloud.firestore {
 
     // Custom claim only. Profile userType and email are not admin authority.
     function isAdmin() {
-      return request.auth != null && request.auth.token.admin == true;
+      return request.auth != null
+        && 'admin' in request.auth.token
+        && request.auth.token.admin == true;
     }
 
     function publicUserTypeOnCreate() {
@@ -98,7 +100,12 @@ service cloud.firestore {
 
     function jobPayoutFieldsUnchanged() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      return !changed.hasAny(['adminPayoutStatus', 'adminPayoutClaimedAt', 'adminReviewedAt', 'adminPayoutResult', 'workerAmount', 'tufixFee', 'payoutRecordedBy', 'payoutBankReference']);
+      return !changed.hasAny([
+        'adminPayoutStatus', 'adminPayoutClaimedAt', 'adminReviewedAt', 'adminPayoutResult',
+        'workerAmount', 'tufixFee', 'payoutRecordedBy', 'payoutBankReference',
+        'payoutHistory', 'payoutRejectReason', 'payoutRejectedBy', 'payoutReopenedAt', 'payoutReopenedBy',
+        'disputeResolvedAt', 'disputeResolvedBy'
+      ]);
     }
 
     function clientConfirmedUnchanged() {
@@ -163,7 +170,7 @@ service cloud.firestore {
         && data.status == 'pending'
         && (!data.keys().hasAny(['client_confirmed']) || data.client_confirmed == false)
         && (!data.keys().hasAny(['worker_confirmed']) || data.worker_confirmed == false)
-        && !data.keys().hasAny(['invoiceId', 'adminPayoutStatus', 'disputeId', 'adminPayoutResult']);
+        && !data.keys().hasAny(['invoiceId', 'adminPayoutStatus', 'disputeId', 'adminPayoutResult', 'payoutHistory']);
     }
 
     function invoiceJobIdSame() {
@@ -257,17 +264,42 @@ service cloud.firestore {
       return before == after && (!before || resource.data.boliviaPaymentStatus == request.resource.data.boliviaPaymentStatus);
     }
 
+    function jobClientId(job) {
+      return (job.keys().hasAny(['user']) && job.user.keys().hasAny(['id']))
+        ? job.user.id
+        : (job.keys().hasAny(['userId'])
+          ? job.userId
+          : (job.keys().hasAny(['clientId']) ? job.clientId : ''));
+    }
+
+    function invoiceClientId(data) {
+      return data.keys().hasAny(['userId'])
+        ? data.userId
+        : (data.keys().hasAny(['clientId']) ? data.clientId : '');
+    }
+
+    function invoiceCreateMatchesJob() {
+      let data = request.resource.data;
+      let jobPath = /databases/$(database)/documents/jobRequests/$(data.jobId);
+      return data.keys().hasAll(['jobId', 'workerId', 'status'])
+        && data.jobId is string
+        && data.jobId.size() > 0
+        && data.status == 'pending'
+        && data.workerId == request.auth.uid
+        && exists(jobPath)
+        && get(jobPath).data.workerId == request.auth.uid
+        && get(jobPath).data.workerId == data.workerId
+        && invoiceClientId(data) == jobClientId(get(jobPath).data)
+        && invoiceClientId(data) != '';
+    }
+
     // Invoices use `userId` for the client. Older rules looked at `clientId` only.
     // C4: clients cannot mark held/released or rewrite amounts. Admin SDK bypasses rules.
     match /invoices/{invoiceId} {
       allow read: if isAuthenticated() && (isInvoiceParty(resource.data) || isAdmin());
       allow create: if isAuthenticated() && (
         isAdmin()
-        || (
-          request.resource.data.keys().hasAny(['workerId'])
-          && request.resource.data.workerId == request.auth.uid
-          && request.resource.data.status == 'pending'
-        )
+        || invoiceCreateMatchesJob()
       );
       allow update: if isAdmin() || (
         isAuthenticated()
@@ -368,18 +400,81 @@ service cloud.firestore {
         && disputeMessagesAppendOnly();
     }
 
+    function disputeResolutionFieldsAbsent() {
+      let data = request.resource.data;
+      return !data.keys().hasAny([
+        'resolution', 'resolvedAt', 'resolvedBy', 'fundResolution',
+        'settlement', 'payoutAuthorized', 'refundAmount', 'workerPayoutAmount', 'tufixFee'
+      ]);
+    }
+
+    function disputeClientId(data) {
+      return data.keys().hasAny(['clientId'])
+        ? data.clientId
+        : (data.keys().hasAny(['userId']) ? data.userId : '');
+    }
+
+    function disputeAdminMediationOnly() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['resolution', 'resolvedAt', 'resolvedBy', 'fundResolution', 'raisedById', 'jobId', 'clientId', 'workerId'])
+        && (
+          !changed.hasAny(['status'])
+          || request.resource.data.status in ['open', 'under_review']
+        );
+    }
+
+    function disputeCreateWindowOk() {
+      let data = request.resource.data;
+      let jobPath = /databases/$(database)/documents/jobRequests/$(data.jobId);
+      let job = get(jobPath).data;
+      let invoiceId = job.invoiceId;
+      let invoicePath = /databases/$(database)/documents/invoices/$(invoiceId);
+      return data.keys().hasAll(['jobId', 'raisedById', 'status', 'workerId'])
+        && data.status == 'open'
+        && disputeResolutionFieldsAbsent()
+        && exists(jobPath)
+        && job.workerId == data.workerId
+        && disputeClientId(data) == jobClientId(job)
+        && disputeClientId(data) != ''
+        && (
+          jobClientId(job) == request.auth.uid
+          || job.workerId == request.auth.uid
+        )
+        && job.status in ['accepted', 'in_progress', 'worker_completed', 'completed']
+        && (
+          !('disputeId' in job)
+          || job.disputeId == ''
+        )
+        && job.keys().hasAny(['invoiceId'])
+        && invoiceId is string
+        && invoiceId.size() > 0
+        && exists(invoicePath)
+        && get(invoicePath).data.jobId == data.jobId
+        && get(invoicePath).data.workerId == job.workerId
+        && invoiceClientId(get(invoicePath).data) == jobClientId(job)
+        && get(invoicePath).data.status == 'held'
+        && (
+          !data.keys().hasAny(['invoiceId'])
+          || data.invoiceId == invoiceId
+        );
+    }
+
     // Disputes are queried by clientId/workerId and stored with raisedById.
+    // Resolution, refund, and payout fields are written only by the Admin SDK.
     match /disputes/{disputeId} {
       allow read: if isAuthenticated() && (isDisputeParty(resource.data) || isAdmin());
       allow create: if isAuthenticated() && (
-        isAdmin()
-        || (
+        (
           request.resource.data.keys().hasAny(['raisedById'])
           && request.resource.data.raisedById == request.auth.uid
           && isDisputeParty(request.resource.data)
+          && disputeCreateWindowOk()
         )
       );
-      allow update: if isAdmin() || (
+      allow update: if (
+        isAdmin()
+        && disputeAdminMediationOnly()
+      ) || (
         isAuthenticated()
         && isDisputeParty(resource.data)
         && clientIdSame()
@@ -389,6 +484,16 @@ service cloud.firestore {
         && disputePartyAppendsMessagesOnly()
       );
       allow delete: if isAdmin();
+    }
+
+    // Server-only settlement. Parties and admin browsers cannot create or alter it.
+    match /disputeSettlements/{jobId} {
+      allow read: if isAuthenticated() && (
+        isAdmin()
+        || (resource.data.keys().hasAny(['clientId']) && resource.data.clientId == request.auth.uid)
+        || (resource.data.keys().hasAny(['workerId']) && resource.data.workerId == request.auth.uid)
+      );
+      allow create, update, delete: if false;
     }
 
     match /systemConfig/{configId} {

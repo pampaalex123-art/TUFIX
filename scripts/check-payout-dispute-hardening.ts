@@ -133,6 +133,7 @@ function payoutDeps(overrides: {
         if (gate.ok === false) return { ok: false as const, status: 409, error: gate.error };
         return { ok: true as const };
       },
+      reopenPayout: async () => ({ ok: true as const }),
       releaseClaim: async () => undefined,
       transferToWorker: async () => ({ automatic: false }),
       finalizeApproval: async (input: Record<string, unknown>) => {
@@ -224,8 +225,8 @@ async function checkCompletionDuringDispute() {
   const deps = {
     verifyIdToken: async () => ({ uid: 'client-1', admin: false }),
     loadInvoice: async () => heldInvoice,
-    loadJob: async () => ({ id: 'job-1', disputeId: '' }),
-    loadDisputesForJob: async () => [{ id: 'disp-1', jobId: 'job-1', status: 'open' }],
+    loadJob: async () => ({ id: 'job-1', disputeId: '', workerId: 'worker-1', user: { id: 'client-1' } }),
+    loadDisputesForJob: async () => [{ id: 'disp-1', jobId: 'job-1', status: 'open', workerId: 'worker-1', clientId: 'client-1' }],
     submitBolivia: async () => undefined,
     confirmBolivia: async () => ({ alreadyHeld: false }),
     confirmCompletion: async () => ({ alreadyConfirmed: false }),
@@ -237,6 +238,17 @@ async function checkCompletionDuringDispute() {
   }) as never, blocked as never, deps);
   assert(blocked.statusCode === 409, 'completion confirmation is refused while a dispute is open');
   assert(String((blocked.body as { error?: string }).error || '').includes('dispute'), 'completion refusal names the open dispute');
+
+  const forged = {
+    ...deps,
+    loadDisputesForJob: async () => [{ id: 'disp-forged', jobId: 'job-1', status: 'open', workerId: 'worker-9', clientId: 'client-9' }],
+  };
+  const ignored = mockRes();
+  await handleEscrowAction(mockReq({
+    headers: { authorization: 'Bearer client' },
+    body: { action: 'confirm_completion', invoiceId: 'inv-1' },
+  }) as never, ignored as never, forged);
+  assert(ignored.statusCode === 200, 'a forged dispute with mismatched parties does not block completion');
 }
 
 function checkQrExpiryAndDisputeFunds() {
@@ -281,7 +293,7 @@ function checkQrExpiryAndDisputeFunds() {
 
   const app = source('App.tsx');
   assert(!app.includes("invoice.currency === 'BOB'"), 'dispute keep-held no longer depends on an exact BOB currency match');
-  assert(app.includes('nextDisputeFundState'), 'admin dispute resolution uses the payout-safe fund helper');
+  assert(source('lib/payments/disputeActions.ts').includes('nextDisputeFundState'), 'admin dispute resolution uses the payout-safe fund helper');
   assert(source('lib/payments/payout.ts').includes("where('jobId', '==', jobId)"), 'payout approval looks up disputes by jobId');
   assert(source('lib/payments/escrowHandler.ts').includes('canConfirmCompletionDuringDispute'), 'completion confirmation refuses an open dispute');
   assert(source('firestore.rules').includes('workerConfirmedUpdateOk'), 'rules restrict worker_confirmed writes');

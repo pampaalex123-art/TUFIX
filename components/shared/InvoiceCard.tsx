@@ -30,6 +30,10 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, userType, onPay, onV
             );
         case 'cancelled':
              return <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-gray-200 text-gray-800">{t('cancelled')}</span>;
+        case 'refunded':
+             return <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-orange-100 text-orange-800">{t('invoice refund decided')}</span>;
+        case 'partially_refunded':
+             return <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-orange-100 text-orange-800">{t('invoice partial refund decided')}</span>;
         default:
              return null;
     }
@@ -73,6 +77,8 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, userType, onPay, onV
                  <button onClick={() => onViewReceipt(invoice)} className="w-full bg-slate-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-slate-600 transition text-sm">{t('view receipt')}</button>
             ) : invoice.status === 'held' ? (
                  <p className="text-xs text-center text-black">{t('payment secured')}</p>
+            ) : invoice.status === 'refunded' || invoice.status === 'partially_refunded' ? (
+                 <p className="text-xs text-center text-black">{t('refund decision not transfer')}</p>
             ) : invoice.status === 'pending' && invoice.boliviaPaymentStatus === 'pending_verification' ? (
                 <p className="text-xs text-center text-black">Pago pendiente de verificación</p>
             ) : invoice.status === 'pending' ? (

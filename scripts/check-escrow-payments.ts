@@ -393,6 +393,7 @@ async function checkPayout() {
       };
     },
     rejectPayout: async () => ({ ok: true as const }),
+    reopenPayout: async () => ({ ok: true as const }),
     releaseClaim: async () => undefined,
     transferToWorker: async () => {
       transfers += 1;
@@ -535,8 +536,8 @@ async function checkRepoGuards() {
   assert(bolivia.includes('pending_verification') || bolivia.includes('pendiente de verificación'), 'Bolivia UX shows pending verification');
   assert(app.includes("invoice.status !== 'held'"), 'job confirmation requires a held invoice');
   assert(app.includes("action: 'confirm_completion'"), 'job confirmation goes through the escrow API');
-  assert(app.includes('resolvedBy'), 'dispute resolution stores resolvedBy');
-  assert(app.includes("updateDoc(doc(db, 'disputes'"), 'dispute resolution persists to Firestore');
+  assert(app.includes("action: 'resolve_dispute'"), 'dispute resolution goes through the admin payout API');
+  assert(source('lib/payments/disputeActions.ts').includes('SETTLEMENT_COLLECTION'), 'the server writes the dispute settlement record');
 
   const paymentModal = source('components/shared/PaymentModal.tsx');
   assert(paymentModal.includes('authorizedJsonHeaders'), 'payment modal sends the Firebase ID token');

@@ -78,14 +78,24 @@ export function canApprovePayoutForJob(input: {
   workerConfirmed?: unknown;
   jobStatus?: unknown;
   disputes?: Array<{ status?: unknown } | null | undefined>;
+  settlementAuthorizesPayout?: boolean;
 }): { ok: true; alreadyApproved: boolean } | { ok: false; error: string } {
   const base = canApprovePayout({
     invoiceStatus: input.invoiceStatus,
     adminPayoutStatus: input.adminPayoutStatus,
     recoverProcessing: input.recoverProcessing,
+    allowPartialRemainder: input.settlementAuthorizesPayout === true,
   });
   if (base.ok === false) return base;
   if (base.alreadyApproved) return base;
+  if (jobHasOpenDispute(input.disputes || [])) {
+    return { ok: false, error: 'Payout is blocked while a dispute is open' };
+  }
+  // Only a server-written settlement may skip confirmations. Client-writable
+  // dispute fields are never consulted here.
+  if (input.settlementAuthorizesPayout === true) {
+    return base;
+  }
   if (input.clientConfirmed !== true) {
     return { ok: false, error: 'Payout requires client confirmation' };
   }
@@ -94,9 +104,6 @@ export function canApprovePayoutForJob(input: {
   }
   if (!isFinishedJobStatus(input.jobStatus)) {
     return { ok: false, error: 'Payout requires a finished job' };
-  }
-  if (jobHasOpenDispute(input.disputes || [])) {
-    return { ok: false, error: 'Payout is blocked while a dispute is open' };
   }
   return base;
 }
@@ -111,7 +118,7 @@ export function canRejectPayout(input: {
   if (input.adminPayoutStatus === 'processing') {
     return { ok: false, error: 'Cannot reject a payout that is already being processed' };
   }
-  if (input.invoiceStatus === 'released' || input.invoiceStatus === 'refunded' || input.invoiceStatus === 'partially_refunded') {
+  if (input.invoiceStatus === 'released' || input.invoiceStatus === 'refunded') {
     return { ok: false, error: 'Cannot reject a payout after the invoice was released or refunded' };
   }
   if (input.adminPayoutStatus === 'rejected') {
@@ -145,6 +152,7 @@ export function canApprovePayout(input: {
   invoiceStatus?: string;
   adminPayoutStatus?: string;
   recoverProcessing?: boolean;
+  allowPartialRemainder?: boolean;
 }): { ok: true; alreadyApproved: boolean } | { ok: false; error: string } {
   if (input.adminPayoutStatus === 'approved') {
     return { ok: true, alreadyApproved: true };
@@ -152,14 +160,37 @@ export function canApprovePayout(input: {
   if (input.adminPayoutStatus === 'processing' && !input.recoverProcessing) {
     return { ok: false, error: 'Payout is already being processed' };
   }
-  if (input.invoiceStatus === 'released' || input.invoiceStatus === 'refunded' || input.invoiceStatus === 'partially_refunded') {
+  if (input.invoiceStatus === 'released' || input.invoiceStatus === 'refunded') {
     return { ok: false, error: 'Invoice is already released or refunded' };
   }
-  if (input.invoiceStatus !== 'held') {
+  if (input.invoiceStatus === 'partially_refunded') {
+    if (!input.allowPartialRemainder) {
+      return { ok: false, error: 'Invoice is already released or refunded' };
+    }
+  } else if (input.invoiceStatus !== 'held') {
     return { ok: false, error: 'Payout requires a held invoice' };
   }
   if (input.adminPayoutStatus === 'rejected') {
     return { ok: false, error: 'Payout was already rejected' };
   }
   return { ok: true, alreadyApproved: false };
+}
+
+export function canReopenRejectedPayout(input: {
+  adminPayoutStatus?: string;
+  invoiceStatus?: string;
+}): { ok: true } | { ok: false; error: string } {
+  if (input.adminPayoutStatus === 'approved') {
+    return { ok: false, error: 'An approved payout cannot be reopened' };
+  }
+  if (input.invoiceStatus === 'released') {
+    return { ok: false, error: 'A paid payout cannot be reopened' };
+  }
+  if (input.adminPayoutStatus !== 'rejected') {
+    return { ok: false, error: 'Only a rejected payout that was never paid can be reopened' };
+  }
+  if (input.invoiceStatus === 'refunded') {
+    return { ok: false, error: 'A fully refunded invoice cannot be paid' };
+  }
+  return { ok: true };
 }

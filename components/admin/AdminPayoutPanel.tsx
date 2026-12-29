@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { JobRequest, Worker, User, Invoice, Dispute } from '../../types';
+import { JobRequest, Worker, User, Invoice, Dispute, DisputeSettlement } from '../../types';
+import { settlementAuthorizesWorkerPayout } from '../../lib/payments/disputeSettlement';
 import { formatCurrency, splitPayoutFromInvoice } from '../../constants';
 import { liveExpiryStatus } from '../../lib/payments/qrPayload';
 import { WaivedFeeAmount } from '../shared/PlatformFeeLine';
@@ -13,6 +14,7 @@ interface AdminPayoutPanelProps {
   users: User[];
   invoices: Invoice[];
   disputes?: Dispute[];
+  settlements?: DisputeSettlement[];
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }
 
@@ -34,9 +36,13 @@ const JobCard: React.FC<{
   loading: string | null;
   t: AdminPayoutPanelProps['t'];
   onBankRef: (jobId: string, value: string) => void;
-  onAction: (jobId: string, action: 'record_manual' | 'reject') => void;
-}> = ({ job, showActions, worker, invoice, workerQr, bankRef, result, loading, t, onBankRef, onAction }) => {
-  const split = invoice ? splitPayoutFromInvoice(invoice.total, invoice.platformFee) : { workerAmount: 0, tufixFee: 0 };
+  settlement?: DisputeSettlement;
+  onAction: (jobId: string, action: 'record_manual' | 'reject' | 'reopen') => void;
+  showReopen?: boolean;
+}> = ({ job, showActions, worker, invoice, workerQr, bankRef, result, loading, t, onBankRef, onAction, settlement, showReopen }) => {
+  const split = settlement && settlementAuthorizesWorkerPayout(settlement, job.id)
+    ? { workerAmount: settlement.workerPayoutAmount, tufixFee: settlement.tufixFee }
+    : invoice ? splitPayoutFromInvoice(invoice.total, invoice.platformFee) : { workerAmount: 0, tufixFee: 0 };
   const workerAmount = split.workerAmount;
   const tufixFee = split.tufixFee;
   const feeWaived = Boolean(invoice && !(invoice.platformFee > 0));
@@ -136,8 +142,15 @@ const JobCard: React.FC<{
         </p>
       )}
 
+      {settlement && (
+        <p className="text-xs text-slate-600">{t('payout authorized by dispute decision')}</p>
+      )}
+      {job.payoutRejectReason && (
+        <p className="text-xs text-red-700">{t('payout reject reason')}: {job.payoutRejectReason}</p>
+      )}
+
       {showActions && !result && (
-        <div className="flex gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
           <button
             onClick={() => onAction(job.id, 'reject')}
             disabled={loading !== null}
@@ -154,23 +167,38 @@ const JobCard: React.FC<{
           </button>
         </div>
       )}
+      {showReopen && !result && (
+        <button
+          onClick={() => onAction(job.id, 'reopen')}
+          disabled={loading !== null}
+          className="w-full py-2 rounded-xl bg-amber-600 text-white font-bold text-sm hover:bg-amber-700 disabled:opacity-50"
+        >
+          {loading === job.id + 'reopen' ? '...' : t('payout reopen')}
+        </button>
+      )}
     </div>
   );
 };
 
-const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers = [], invoices = [], disputes = [], t }) => {
+const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers = [], invoices = [], disputes = [], settlements = [], t }) => {
+  const settlementFor = (job: JobRequest) => settlements.find(item => item.jobId === job.id);
   const [loading, setLoading] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, string>>({});
   const [qrByWorker, setQrByWorker] = useState<Record<string, StoredPaymentQr | null>>({});
 
   const pendingPayouts = (jobs ?? []).filter(j => {
-    if (!j.client_confirmed || !j.worker_confirmed) return false;
     if (!j.invoiceId) return false;
     if (disputeBlocksPayout(j, disputes)) return false;
     const payoutStatus = (j as any).adminPayoutStatus;
     if (payoutStatus && payoutStatus !== 'pending' && payoutStatus !== 'processing') return false;
     const invoice = invoices.find(i => i.id === j.invoiceId && i.jobId === j.id);
-    return Boolean(invoice && invoice.status === 'held');
+    if (!invoice) return false;
+    const settlement = settlementFor(j);
+    if (settlementAuthorizesWorkerPayout(settlement, j.id) && (invoice.status === 'held' || invoice.status === 'partially_refunded')) {
+      return true;
+    }
+    if (!j.client_confirmed || !j.worker_confirmed) return false;
+    return invoice.status === 'held';
   });
 
   const approvedPayouts = (jobs ?? []).filter(j => (j as any).adminPayoutStatus === 'approved');
@@ -180,8 +208,11 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
     return pendingPayouts.reduce((acc, job) => {
       const invoice = invoices.find(i => i.id === job.invoiceId && i.jobId === job.id);
       if (!invoice) return acc;
-      const split = splitPayoutFromInvoice(invoice.total, invoice.platformFee);
-      acc.gross += invoice.total;
+      const settlement = settlementFor(job);
+      const split = settlementAuthorizesWorkerPayout(settlement, job.id)
+        ? { workerAmount: settlement!.workerPayoutAmount, tufixFee: settlement!.tufixFee }
+        : splitPayoutFromInvoice(invoice.total, invoice.platformFee);
+      acc.gross += settlement?.remainderHeld ?? invoice.total;
       acc.net += split.workerAmount;
       acc.fee += split.tufixFee;
       return acc;
@@ -213,7 +244,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
   const getInvoice = (job: JobRequest) => invoices.find(i => i.id === job.invoiceId && i.jobId === job.id);
   const [bankRefs, setBankRefs] = useState<Record<string, string>>({});
 
-  const handleAction = async (jobId: string, action: 'record_manual' | 'reject') => {
+  const handleAction = async (jobId: string, action: 'record_manual' | 'reject' | 'reopen') => {
     setLoading(jobId + action);
     try {
       const { auth } = await import('../../firebase');
@@ -234,7 +265,9 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
         ...prev,
         [jobId]: action === 'record_manual'
           ? t('payout approved result', { workerAmount: data.workerAmount, tufixFee: data.tufixFee })
-          : t('payout rejected result')
+          : action === 'reopen'
+            ? t('payout reopened result')
+            : t('payout rejected result')
       }));
     } catch (error: any) {
       setResults(prev => ({ ...prev, [jobId]: `Error: ${error.message}` }));
@@ -295,6 +328,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
                 result={results[job.id]}
                 loading={loading}
                 t={t}
+                settlement={settlementFor(job)}
                 onBankRef={(jobId, value) => setBankRefs(prev => ({ ...prev, [jobId]: value }))}
                 onAction={handleAction}
               />
@@ -302,6 +336,34 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
           </div>
         )}
       </div>
+
+      {rejectedPayouts.length > 0 && (
+        <div>
+          <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-3">
+            {t('payout rejected heading')}
+          </h3>
+          <div className="space-y-4">
+            {rejectedPayouts.map(job => (
+              <JobCard
+                key={job.id}
+                job={job}
+                showActions={false}
+                showReopen={true}
+                worker={getWorker(job.workerId)}
+                invoice={getInvoice(job)}
+                workerQr={qrByWorker[job.workerId]}
+                bankRef={bankRefs[job.id] || ''}
+                result={results[job.id]}
+                loading={loading}
+                t={t}
+                settlement={settlementFor(job)}
+                onBankRef={(jobId, value) => setBankRefs(prev => ({ ...prev, [jobId]: value }))}
+                onAction={handleAction}
+              />
+            ))}
+          </div>
+        </div>
+      )}
 
       {approvedPayouts.length > 0 && (
         <div>

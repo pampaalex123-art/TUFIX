@@ -1,15 +1,18 @@
 import React from 'react';
-import { Dispute, JobRequest, User, Worker } from '../../types';
+import { Dispute, DisputeSettlement, JobRequest, User, Worker } from '../../types';
+import { formatCurrency } from '../../constants';
 
 interface DisputeDetailsScreenProps {
   dispute: Dispute;
   job: JobRequest;
   currentUser: User | Worker;
+  settlement?: DisputeSettlement;
   onBack: () => void;
   t: (key: string, replacements?: Record<string, string | number>) => string;
 }
 
-const DisputeDetailsScreen: React.FC<DisputeDetailsScreenProps> = ({ dispute, job, currentUser, onBack, t }) => {
+const DisputeDetailsScreen: React.FC<DisputeDetailsScreenProps> = ({ dispute, job, currentUser, settlement, onBack, t }) => {
+    void currentUser;
 
     const getStatusBadge = (status: Dispute['status']) => {
         const base = "text-sm font-medium px-3 py-1 rounded-full";
@@ -21,7 +24,7 @@ const DisputeDetailsScreen: React.FC<DisputeDetailsScreenProps> = ({ dispute, jo
     };
     
     return (
-    <div className="container mx-auto max-w-3xl">
+    <div className="container mx-auto max-w-3xl px-3 sm:px-0">
       <button onClick={onBack} className="flex items-center text-black hover:text-purple-600 font-semibold mb-6">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 mr-2">
           <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
@@ -30,11 +33,11 @@ const DisputeDetailsScreen: React.FC<DisputeDetailsScreenProps> = ({ dispute, jo
       </button>
 
       <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-        <div className="p-6 border-b flex justify-between items-center">
+        <div className="p-4 sm:p-6 border-b flex flex-wrap justify-between items-center gap-2">
              <h1 className="text-2xl font-bold text-black">{t('dispute details')}</h1>
              {getStatusBadge(dispute.status)}
         </div>
-        <div className="p-6 space-y-6">
+        <div className="p-4 sm:p-6 space-y-6">
             <div>
                 <h2 className="text-lg font-semibold text-black mb-2">{t('original claim')}</h2>
                 <div className="p-4 bg-slate-50 rounded-lg border">
@@ -64,14 +67,35 @@ const DisputeDetailsScreen: React.FC<DisputeDetailsScreenProps> = ({ dispute, jo
                 </div>
             </div>
 
-            {dispute.status === 'resolved' && dispute.resolution && (
+            {dispute.status === 'resolved' && (
                 <div>
                     <h2 className="text-lg font-semibold text-black mb-2">{t('final resolution details')}</h2>
-                    <div className="p-4 bg-green-50 rounded-lg border-l-4 border-green-500">
-                        <p className="text-black font-semibold">{dispute.resolution}</p>
-                        <p className="text-xs text-green-700 mt-2">
-                            {t('resolved on', { date: new Date(dispute.resolvedAt!).toLocaleString() })}
-                        </p>
+                    <div className="p-4 bg-green-50 rounded-lg border-l-4 border-green-500 space-y-2">
+                        <p className="text-black font-semibold">{settlement?.resolution || dispute.resolution}</p>
+                        {(settlement?.decidedAt || dispute.resolvedAt) && (
+                          <p className="text-xs text-green-700">
+                              {t('resolved on', { date: new Date(settlement?.decidedAt || dispute.resolvedAt!).toLocaleString() })}
+                          </p>
+                        )}
+                        {settlement ? (
+                          <>
+                            <p className="text-sm text-black">{t('dispute decision recorded money not transferred')}</p>
+                            <p className="text-sm text-black">{t('settlement refund amount')}: {formatCurrency(settlement.refundAmount, 'BOB')}</p>
+                            <p className="text-sm text-black">{t('settlement worker amount')}: {formatCurrency(settlement.workerPayoutAmount, 'BOB')}</p>
+                            <p className="text-sm text-black">
+                              {settlement.refundTransferStatus === 'recorded'
+                                ? t('refund transfer recorded')
+                                : settlement.refundAmount > 0
+                                  ? t('refund transfer pending')
+                                  : t('no refund on this decision')}
+                            </p>
+                            {settlement.payoutAuthorized && (
+                              <p className="text-sm text-black">{t('payout authorized by dispute decision')}</p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-sm text-black">{t('legacy dispute decision note')}</p>
+                        )}
                     </div>
                 </div>
             )}
@@ -79,7 +103,7 @@ const DisputeDetailsScreen: React.FC<DisputeDetailsScreenProps> = ({ dispute, jo
 
       </div>
     </div>
-    )
-}
+    );
+};
 
 export default DisputeDetailsScreen;

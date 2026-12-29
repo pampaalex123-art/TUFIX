@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useToast } from '../common/Toast';
 import { JobRequest } from '../../types';
+import { appLocale, calendarDateFromYmd } from '../../utils/time';
 
 interface RaiseDisputeScreenProps {
   job: JobRequest;
@@ -22,7 +23,10 @@ const RaiseDisputeScreen: React.FC<RaiseDisputeScreenProps> = ({ job, onBack, on
     onSubmit(job.id, reason);
   };
 
-  const formattedDate = new Date(job.date).toLocaleDateString();
+  const calendarDate = calendarDateFromYmd(job.date);
+  const formattedDate = calendarDate
+    ? calendarDate.toLocaleDateString(appLocale())
+    : job.date;
 
   return (
     <div className="container mx-auto max-w-2xl">
@@ -47,6 +51,9 @@ const RaiseDisputeScreen: React.FC<RaiseDisputeScreenProps> = ({ job, onBack, on
           </label>
           <p className="text-sm text-black mb-3">
             {t('dispute reason subtitle')}
+          </p>
+          <p className="text-sm text-black mb-3">
+            {t('dispute window hint')}
           </p>
           <textarea
             id="reason"

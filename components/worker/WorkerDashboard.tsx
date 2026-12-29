@@ -2,6 +2,7 @@ import React from 'react';
 import { Worker, JobRequest, User, DayOfWeek, Invoice } from '../../types';
 import { formatCurrency } from '../../constants';
 import { appLocale } from '../../utils/time';
+import { canOpenDispute } from '../../lib/payments/disputeWindow';
 
 interface WorkerDashboardProps {
   worker: Worker;
@@ -196,11 +197,11 @@ const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ worker, jobRequests, 
                     </div>
                     <div className="mt-4 md:mt-0 flex flex-col items-stretch md:items-end space-y-2 md:pl-4">
                         <button onClick={() => onSelectJob(request)} className="w-full text-center md:w-auto bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700">{t('view_details')}</button>
-                         {request.status === 'completed' && invoice && invoice.status === 'held' && (
-                            isDisputeActive ? 
+                         {isDisputeActive ? (
                             <button onClick={() => onViewDispute(request.disputeId!)} className="text-sm font-semibold text-yellow-500 hover:underline text-right">{t('view_dispute')}</button>
-                            : <button onClick={() => onRaiseDispute(request)} className="text-sm font-semibold text-red-500 hover:underline text-right">{t('raise_dispute')}</button>
-                        )}
+                         ) : canOpenDispute({ invoiceStatus: invoice?.status, jobStatus: request.status, adminPayoutStatus: request.adminPayoutStatus }).ok ? (
+                            <button onClick={() => onRaiseDispute(request)} className="text-sm font-semibold text-red-500 hover:underline text-right">{t('raise_dispute')}</button>
+                         ) : null}
                     </div>
                   </div>
                 </div>

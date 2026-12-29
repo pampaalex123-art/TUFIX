@@ -1,15 +1,22 @@
 import React, { useState, useMemo } from 'react';
-import { JobRequest, Worker, Invoice } from '../../types';
+import { JobRequest, Worker, Invoice, DisputeSettlement } from '../../types';
 // FIX: Changed import to a named import to resolve module loading error.
 import { EarningsChart } from './EarningsChart';
 // FIX: The file 'components/shared/LoginScreen.tsx' was missing. It has been created with the 'useTranslations' hook.
 import { Language } from '../shared/LoginScreen';
 import { formatCurrency } from '../../constants';
+import {
+  earnedAmountForJob,
+  invoiceForJob,
+  summarizeEarnings,
+  workerShareForInvoice,
+} from '../../utils/earningsMath';
 
 interface EarningsScreenProps {
   worker: Worker;
   jobRequests: JobRequest[];
   invoices: Invoice[];
+  settlements?: DisputeSettlement[];
   onBack: () => void;
   t: (key: string, replacements?: Record<string, string | number>) => string;
   language: Language;
@@ -25,7 +32,9 @@ const getStartOfWeek = (d: Date) => {
   return new Date(date.setDate(diff));
 };
 
-const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, invoices, onBack, t, language }) => {
+const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, invoices, settlements = [], onBack, t, language }) => {
+  const settlementForInvoice = (inv: Invoice) => settlements.find(item => item.invoiceId === inv.id || item.jobId === inv.jobId);
+  const workerShare = (inv: Invoice) => workerShareForInvoice(inv, settlementForInvoice(inv));
   const [timePeriod, setTimePeriod] = useState<TimePeriod>('Monthly');
   const [showPerformance, setShowPerformance] = useState(true);
 
@@ -33,6 +42,8 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
     const options: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
     return new Date(`${dateString}T12:00:00Z`).toLocaleDateString(language, options);
   };
+
+  const workerInvoices = useMemo(() => (invoices || []).filter(inv => inv.workerId === worker.id), [invoices, worker.id]);
 
   const completedJobs = useMemo(() => {
     return (jobRequests || [])
@@ -62,7 +73,7 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
       if (!data[key]) {
         data[key] = 0;
       }
-      data[key] += job.finalPrice!;
+      data[key] += earnedAmountForJob(job, workerInvoices, settlements);
     });
     
     let processedData = Object.entries(data).map(([label, value]) => ({
@@ -87,13 +98,12 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
 
     return processedData.map(({ label, value }) => ({ label, value }));
 
-  }, [completedJobs, timePeriod, language, t]);
+  }, [completedJobs, timePeriod, language, t, workerInvoices, settlements]);
 
   // Performance calculations
   const workerJobs = useMemo(() => jobRequests.filter(j => j.workerId === worker.id), [jobRequests, worker.id]);
-  const workerInvoices = useMemo(() => (invoices || []).filter(inv => inv.workerId === worker.id), [invoices, worker.id]);
 
-  const currency = worker.avgJobCost.currency;
+  const currency = workerInvoices[0]?.currency || worker.avgJobCost.currency || 'BOB';
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -113,29 +123,33 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
     const prevMonth = prevMonthDate.getMonth();
     let prevMonthSum = 0;
 
+    const summary = summarizeEarnings({
+      workerId: worker.id,
+      jobs: workerJobs,
+      invoices: workerInvoices,
+      settlements,
+      now,
+    });
+    monthSum = summary.monthEarnings;
+    totalSum = summary.totalEarnings;
+    held = summary.heldEscrow;
+    released = summary.releasedFunds;
+
     workerInvoices.forEach(inv => {
-      if (inv.status === 'held' || inv.status === 'released') {
-        totalSum += inv.subtotal;
-        feesPaid += inv.platformFee;
-
-        if (inv.subtotal > highestPayout) {
-          highestPayout = inv.subtotal;
-        }
-
-        const invDate = new Date(inv.paidAt || inv.createdAt);
-        if (invDate.getFullYear() === currentYear && invDate.getMonth() === currentMonth) {
-          monthSum += inv.subtotal;
-        } else if (invDate.getFullYear() === prevYear && invDate.getMonth() === prevMonth) {
-          prevMonthSum += inv.subtotal;
-        }
-      }
-
-      if (inv.status === 'held') {
-        held += inv.subtotal;
-      } else if (inv.status === 'released') {
-        released += inv.subtotal;
+      const share = workerShare(inv);
+      if (inv.status === 'released') {
+        feesPaid += settlementForInvoice(inv)?.tufixFee ?? inv.platformFee;
+        if (share > highestPayout) highestPayout = share;
       } else if (inv.status === 'pending') {
         pendingInvoicesSum += inv.subtotal;
+      }
+    });
+
+    workerJobs.filter(j => j.status === 'completed').forEach(job => {
+      const amount = earnedAmountForJob(job, workerInvoices, settlements);
+      const jobDate = new Date(`${job.date}T12:00:00`);
+      if (jobDate.getFullYear() === prevYear && jobDate.getMonth() === prevMonth) {
+        prevMonthSum += amount;
       }
     });
 
@@ -146,7 +160,7 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
     const completionRate = totalFinished > 0 ? Math.round((completedCount / totalFinished) * 100) : 100;
     const cancellationRate = totalFinished > 0 ? Math.round((cancelledCount / totalFinished) * 100) : 0;
 
-    const avgJobValue = completedCount > 0 ? totalSum / completedCount : 0;
+    const avgJobValue = summary.avgJobValue;
 
     // Growth percentage calculation
     let growthPercent = 0;
@@ -190,7 +204,7 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
       monthlyCount,
       mostLucrativeJob: mostLucrative,
     };
-  }, [workerInvoices, workerJobs, currentYear, currentMonth]);
+  }, [workerInvoices, workerJobs, currentYear, currentMonth, settlements, worker.id, now]);
 
   // Top Neighborhoods
   const topNeighborhoods = useMemo(() => {
@@ -225,15 +239,11 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
       });
     }
 
-    workerInvoices.forEach(inv => {
-      if (inv.status === 'held' || inv.status === 'released') {
-        const invDate = new Date(inv.paidAt || inv.createdAt);
-        const y = invDate.getFullYear();
-        const m = invDate.getMonth();
-        const match = last6.find(item => item.year === y && item.month === m);
-        if (match) {
-          match.amount += inv.subtotal;
-        }
+    workerJobs.filter(job => job.status === 'completed').forEach(job => {
+      const jobDate = new Date(`${job.date}T12:00:00`);
+      const match = last6.find(item => item.year === jobDate.getFullYear() && item.month === jobDate.getMonth());
+      if (match) {
+        match.amount += earnedAmountForJob(job, workerInvoices, settlements);
       }
     });
 
@@ -256,7 +266,7 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
     const areaPointsStr = `${leftPadding},${chartHeight - bottomPadding} ` + pointsStr + ` ${leftPadding + graphWidth},${chartHeight - bottomPadding}`;
 
     return { points, pointsStr, areaPointsStr, last6, maxAmount, leftPadding, graphWidth, topPadding, bottomPadding, graphHeight };
-  }, [workerInvoices, currentYear, currentMonth]);
+  }, [workerInvoices, workerJobs, currentYear, currentMonth, settlements]);
 
   const avgMonthlyEarnings = useMemo(() => {
     const activeMonths = chartData6Months.last6.filter(m => m.amount > 0).length;
@@ -327,6 +337,7 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
                   <span>{t('earnings_total_accumulated')}</span>
                   <span className="font-semibold text-slate-700">{formatCurrency(performanceStats.totalEarnings, currency)}</span>
                 </div>
+                <p className="text-[11px] text-blue-700 mt-2">{t('earnings held separate')}: {formatCurrency(performanceStats.heldEscrow, currency)}</p>
               </div>
 
               {/* Card 2: Completion Rate */}
@@ -499,31 +510,57 @@ const EarningsScreen: React.FC<EarningsScreenProps> = ({ worker, jobRequests, in
       <div className="bg-white p-6 rounded-xl shadow-lg mb-8">
         <h2 className="text-xl font-bold text-black mb-4">{t('period earnings', { period: t(timePeriod.toLowerCase()) })}</h2>
         <div style={{ height: '350px' }}>
-          <EarningsChart data={chartData} t={t} />
+          <EarningsChart data={chartData} currency={currency} t={t} />
         </div>
       </div>
       
       <div className="bg-white rounded-xl shadow-lg">
-        <h2 className="text-xl font-bold text-black p-6 border-b border-slate-200">{t('job history')}</h2>
-        <div className="overflow-x-auto">
+        <h2 className="text-xl font-bold text-black p-4 sm:p-6 border-b border-slate-200">{t('job history')}</h2>
+        <div className="sm:hidden divide-y">
+          {completedJobs.length > 0 ? completedJobs.map(job => {
+            const invoice = invoiceForJob(job, workerInvoices);
+            const amount = earnedAmountForJob(job, workerInvoices, settlements);
+            const stillHeld = invoice && (invoice.status === 'held' || invoice.status === 'partially_refunded');
+            return (
+              <div key={job.id} className="p-4 space-y-1">
+                <p className="font-medium text-black">{job.user.name}</p>
+                <p className="text-sm text-black">{t(job.service)}</p>
+                <p className="text-xs text-slate-500">{formatDate(job.date)}</p>
+                <p className="text-sm font-semibold text-green-600">{formatCurrency(amount, invoice?.currency || currency)}</p>
+                {stillHeld && <p className="text-xs text-blue-700">{t('earnings held not paid')}</p>}
+              </div>
+            );
+          }) : (
+            <p className="text-center py-8 text-black">{t('no completed jobs')}</p>
+          )}
+        </div>
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-sm text-left text-black">
             <thead className="text-xs text-black uppercase bg-slate-50">
               <tr>
-                <th scope="col" className="px-6 py-3">{t('client')}</th>
-                <th scope="col" className="px-6 py-3">{t('service')}</th>
-                <th scope="col" className="px-6 py-3">{t('date completed')}</th>
-                <th scope="col" className="px-6 py-3 text-right">{t('amount earned')}</th>
+                <th scope="col" className="px-4 py-3">{t('client')}</th>
+                <th scope="col" className="px-4 py-3">{t('service')}</th>
+                <th scope="col" className="px-4 py-3">{t('date completed')}</th>
+                <th scope="col" className="px-4 py-3 text-right">{t('amount earned')}</th>
               </tr>
             </thead>
             <tbody>
-              {completedJobs.length > 0 ? completedJobs.map(job => (
+              {completedJobs.length > 0 ? completedJobs.map(job => {
+                const invoice = invoiceForJob(job, workerInvoices);
+                const amount = earnedAmountForJob(job, workerInvoices, settlements);
+                const stillHeld = invoice && (invoice.status === 'held' || invoice.status === 'partially_refunded');
+                return (
                 <tr key={job.id} className="bg-white border-b hover:bg-slate-50">
-                  <td className="px-6 py-4 font-medium text-black whitespace-nowrap">{job.user.name}</td>
-                  <td className="px-6 py-4">{t(job.service)}</td>
-                  <td className="px-6 py-4">{formatDate(job.date)}</td>
-                  <td className="px-6 py-4 text-right font-semibold text-green-600">${job.finalPrice!.toFixed(2)}</td>
+                  <td className="px-4 py-4 font-medium text-black">{job.user.name}</td>
+                  <td className="px-4 py-4">{t(job.service)}</td>
+                  <td className="px-4 py-4">{formatDate(job.date)}</td>
+                  <td className="px-4 py-4 text-right font-semibold text-green-600">
+                    {formatCurrency(amount, invoice?.currency || currency)}
+                    {stillHeld && <span className="block text-xs font-normal text-blue-700">{t('earnings held not paid')}</span>}
+                  </td>
                 </tr>
-              )) : (
+                );
+              }) : (
                 <tr>
                     <td colSpan={4} className="text-center py-8 text-black">{t('no completed jobs')}</td>
                 </tr>

@@ -145,6 +145,7 @@ export function filtersForSession(
   invoices: SessionCollectionFilter;
   transactions: SessionCollectionFilter;
   disputes: SessionCollectionFilter;
+  disputeSettlements: SessionCollectionFilter;
 } {
   if (userType === 'admin') {
     const open: SessionCollectionFilter = { queryType: 'single' };
@@ -155,6 +156,7 @@ export function filtersForSession(
       invoices: open,
       transactions: open,
       disputes: open,
+      disputeSettlements: open,
     };
   }
 
@@ -188,6 +190,11 @@ export function filtersForSession(
       field: ['clientId', 'workerId', 'raisedById'],
       value: repeated(3),
       queryType: 'or',
+    },
+    disputeSettlements: {
+      field: userType === 'worker' ? 'workerId' : 'clientId',
+      value: id,
+      queryType: 'single',
     },
   };
 }
@@ -229,6 +236,7 @@ export function runSessionDataEffects(
     invoices: 'invoices',
     transactions: 'transactions',
     disputes: 'disputes',
+    disputeSettlements: 'disputeSettlements',
   };
 
   for (const [name, filter] of Object.entries(filters)) {

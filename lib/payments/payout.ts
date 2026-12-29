@@ -6,7 +6,11 @@ import { applyCors, bearerToken } from '../http.js';
 import { hasAdminClaim } from '../security/adminClaim.js';
 import { chargeFromInvoice } from './amounts.js';
 import { resolvePaymentCurrency } from './currency.js';
-import { canApprovePayoutForJob, canRejectPayout } from './escrowState.js';
+import { canApprovePayoutForJob, canRejectPayout, canReopenRejectedPayout } from './escrowState.js';
+import { SETTLEMENT_COLLECTION, settlementAuthorizesWorkerPayout, settlementFromDoc } from './disputeSettlement.js';
+import { invoiceMatchesJob, jobClientId, matchingDisputesForJob } from './jobParties.js';
+import { invoiceClientId } from './amounts.js';
+import { handleAdminDisputeMoneyAction } from './disputeActions.js';
 
 export interface PayoutDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;
@@ -25,7 +29,8 @@ export interface PayoutDeps {
         tufixFee: number;
       }
   >;
-  rejectPayout: (jobId: string) => Promise<{ ok: true } | { ok: false; status: number; error: string }>;
+  rejectPayout: (jobId: string, reason?: string, adminUid?: string) => Promise<{ ok: true } | { ok: false; status: number; error: string }>;
+  reopenPayout: (jobId: string, adminUid: string) => Promise<{ ok: true; idempotent?: boolean } | { ok: false; status: number; error: string }>;
   releaseClaim: (jobId: string) => Promise<void>;
   transferToWorker: (input: {
     workerId: string;
@@ -76,13 +81,18 @@ export function invoiceBelongsToJob(input: {
   jobId: string;
   jobInvoiceId?: string;
   jobWorkerId?: string;
+  jobClientId?: string;
   invoiceId: string;
   invoiceJobId?: string;
   invoiceWorkerId?: string;
+  invoiceClientId?: string;
 }): boolean {
   if (!input.invoiceJobId || input.invoiceJobId !== input.jobId) return false;
   if (input.jobInvoiceId && input.jobInvoiceId !== input.invoiceId) return false;
   if (input.jobWorkerId && input.invoiceWorkerId && input.jobWorkerId !== input.invoiceWorkerId) return false;
+  if (input.jobClientId && input.invoiceClientId && input.jobClientId !== input.invoiceClientId) return false;
+  if (input.jobWorkerId && !input.invoiceWorkerId) return false;
+  if (input.jobClientId && !input.invoiceClientId) return false;
   return true;
 }
 
@@ -101,11 +111,17 @@ export function productionPayoutDeps(): PayoutDeps {
         const job = jobSnap.data() as Record<string, unknown>;
         const disputeQuery = db().collection('disputes').where('jobId', '==', jobId);
         const disputeSnap = await tx.get(disputeQuery);
-        const disputes = disputeSnap.docs.map((docSnap) => docSnap.data() as Record<string, unknown>);
+        const disputes = matchingDisputesForJob(
+          jobId,
+          job,
+          disputeSnap.docs.map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() as Record<string, unknown>) })),
+        );
         const disputeId = typeof job.disputeId === 'string' ? job.disputeId : '';
         if (disputeId && !disputeSnap.docs.some((docSnap) => docSnap.id === disputeId)) {
           const linked = await tx.get(db().collection('disputes').doc(disputeId));
-          disputes.push(linked.exists ? (linked.data() as Record<string, unknown>) : { status: 'open' });
+          if (linked.exists && matchingDisputesForJob(jobId, job, [{ id: linked.id, ...(linked.data() as Record<string, unknown>) }]).length > 0) {
+            disputes.push(linked.data() as Record<string, unknown>);
+          }
         }
         const invoiceId = typeof job.invoiceId === 'string' ? job.invoiceId : '';
         if (!invoiceId) return { kind: 'missing_invoice' as const };
@@ -114,13 +130,25 @@ export function productionPayoutDeps(): PayoutDeps {
         if (!invoiceSnap.exists) return { kind: 'missing_invoice' as const };
         const charge = chargeFromInvoice(invoiceId, invoiceSnap.data() as Record<string, unknown>);
         if (!charge) return { kind: 'missing_invoice' as const };
+        const settlementSnap = await tx.get(db().collection(SETTLEMENT_COLLECTION).doc(jobId));
+        const settlement = settlementSnap.exists
+          ? settlementFromDoc(jobId, settlementSnap.data() as Record<string, unknown>)
+          : null;
+        const settlementAuthorizesPayout = settlementAuthorizesWorkerPayout(settlement, jobId);
         if (!invoiceBelongsToJob({
           jobId,
           jobInvoiceId: invoiceId,
           jobWorkerId: typeof job.workerId === 'string' ? job.workerId : '',
+          jobClientId: jobClientId(job),
           invoiceId,
           invoiceJobId: charge.jobId,
           invoiceWorkerId: charge.workerId,
+          invoiceClientId: charge.clientId || invoiceClientId(invoiceSnap.data() as Record<string, unknown>),
+        }) || !invoiceMatchesJob({
+          jobId,
+          job,
+          invoiceId,
+          invoice: invoiceSnap.data() as Record<string, unknown>,
         })) {
           return { kind: 'rejected' as const, error: 'Invoice does not belong to this job' };
         }
@@ -133,8 +161,18 @@ export function productionPayoutDeps(): PayoutDeps {
           workerConfirmed: job.worker_confirmed,
           jobStatus: job.status,
           disputes,
+          settlementAuthorizesPayout,
         });
-        const { workerAmount, tufixFee } = splitPayoutFromInvoice(charge.total, charge.platformFee);
+        const split = settlementAuthorizesPayout && settlement
+          ? { workerAmount: settlement.workerPayoutAmount, tufixFee: settlement.tufixFee }
+          : splitPayoutFromInvoice(charge.total, charge.platformFee);
+        const { workerAmount, tufixFee } = split;
+        if (settlementAuthorizesPayout && settlement) {
+          const paidOut = workerAmount + tufixFee + settlement.refundAmount;
+          if (Math.round(paidOut * 100) > Math.round(settlement.receivedAmount * 100)) {
+            return { kind: 'rejected' as const, error: 'Payout plus refund would exceed the amount received' };
+          }
+        }
         if (gate.ok === false) return { kind: 'rejected' as const, error: gate.error };
         if (gate.alreadyApproved) {
           return {
@@ -160,7 +198,7 @@ export function productionPayoutDeps(): PayoutDeps {
         };
       });
     },
-    rejectPayout: async (jobId) => {
+    rejectPayout: async (jobId, reason, adminUid) => {
       return db().runTransaction(async (tx) => {
         const jobRef = db().collection('jobRequests').doc(jobId);
         const jobSnap = await tx.get(jobRef);
@@ -179,9 +217,59 @@ export function productionPayoutDeps(): PayoutDeps {
           invoiceStatus,
         });
         if (gate.ok === false) return { ok: false as const, status: 409, error: gate.error };
+        const now = new Date().toISOString();
+        const history = Array.isArray(job.payoutHistory) ? [...job.payoutHistory] : [];
+        history.push({
+          action: 'rejected',
+          at: now,
+          by: adminUid || '',
+          reason: reason || '',
+        });
         tx.update(jobRef, {
           adminPayoutStatus: 'rejected',
-          adminReviewedAt: new Date().toISOString(),
+          adminReviewedAt: now,
+          payoutRejectReason: reason || '',
+          payoutRejectedBy: adminUid || '',
+          payoutHistory: history,
+        });
+        return { ok: true as const };
+      });
+    },
+    reopenPayout: async (jobId, adminUid) => {
+      return db().runTransaction(async (tx) => {
+        const jobRef = db().collection('jobRequests').doc(jobId);
+        const jobSnap = await tx.get(jobRef);
+        if (!jobSnap.exists) return { ok: false as const, status: 404, error: 'Job not found' };
+        const job = jobSnap.data() as Record<string, unknown>;
+        if (job.adminPayoutStatus === 'pending' || !job.adminPayoutStatus) {
+          return { ok: true as const, idempotent: true };
+        }
+        const invoiceId = typeof job.invoiceId === 'string' ? job.invoiceId : '';
+        let invoiceStatus = '';
+        if (invoiceId) {
+          const invoiceSnap = await tx.get(db().collection('invoices').doc(invoiceId));
+          invoiceStatus = invoiceSnap.exists && typeof invoiceSnap.data()?.status === 'string'
+            ? String(invoiceSnap.data()?.status)
+            : '';
+        }
+        const gate = canReopenRejectedPayout({
+          adminPayoutStatus: typeof job.adminPayoutStatus === 'string' ? job.adminPayoutStatus : '',
+          invoiceStatus,
+        });
+        if (gate.ok === false) return { ok: false as const, status: 409, error: gate.error };
+        const now = new Date().toISOString();
+        const history = Array.isArray(job.payoutHistory) ? [...job.payoutHistory] : [];
+        history.push({
+          action: 'reopened',
+          at: now,
+          by: adminUid,
+          previousReason: typeof job.payoutRejectReason === 'string' ? job.payoutRejectReason : '',
+        });
+        tx.update(jobRef, {
+          adminPayoutStatus: 'pending',
+          payoutReopenedAt: now,
+          payoutReopenedBy: adminUid,
+          payoutHistory: history,
         });
         return { ok: true as const };
       });
@@ -237,6 +325,14 @@ export function productionPayoutDeps(): PayoutDeps {
         status: 'released',
         releasedAt: now,
       });
+      const settlementRef = db().collection(SETTLEMENT_COLLECTION).doc(jobId);
+      const settlementSnap = await settlementRef.get();
+      if (settlementSnap.exists) {
+        batch.update(settlementRef, {
+          payoutRecordedAt: now,
+          payoutRecordedBy: recordedBy,
+        });
+      }
       batch.set(db().collection('notifications').doc(`payout-${jobId}`), {
         userId: workerId,
         type: 'status_update',
@@ -269,14 +365,28 @@ export async function handleApprovePayout(
     const decoded = await deps.verifyIdToken(idToken);
     if (!hasAdminClaim(decoded)) return res.status(403).json({ error: 'Forbidden: Admins only' });
 
-    const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId : '';
     const action = typeof req.body?.action === 'string' ? req.body.action : '';
+    if (action === 'resolve_dispute' || action === 'record_refund') {
+      return handleAdminDisputeMoneyAction(req, res);
+    }
+
+    const jobId = typeof req.body?.jobId === 'string' ? req.body.jobId : '';
     if (!jobId || !action) return res.status(400).json({ error: 'jobId and action are required' });
 
     if (action === 'reject') {
-      const rejected = await deps.rejectPayout(jobId);
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
+      const rejected = await deps.rejectPayout(jobId, reason, decoded.uid);
       if (rejected.ok === false) return res.status(rejected.status).json({ error: rejected.error });
       return res.status(200).json({ success: true, message: 'Payout rejected' });
+    }
+    if (action === 'reopen') {
+      const reopened = await deps.reopenPayout(jobId, decoded.uid);
+      if (reopened.ok === false) return res.status(reopened.status).json({ error: reopened.error });
+      return res.status(200).json({
+        success: true,
+        idempotent: reopened.idempotent === true,
+        message: 'Rejected payout reopened for review',
+      });
     }
     if (action !== 'approve' && action !== 'record_manual') {
       return res.status(400).json({ error: 'Invalid action' });
