@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import AdminTermsEditScreen from './components/new/AdminTermsEditScreen';
+import TermsMarkdown from './components/shared/TermsMarkdown';
 import TermsModal from './components/shared/TermsModal';
 import { ToastProvider } from './components/common/Toast';
 import { DialogProvider } from './components/common/Dialog';
@@ -16,8 +17,11 @@ const QA_COPY = {
     hint: 'Esta página usa términos de ejemplo en memoria. No inicia sesión ni habla con Firestore.',
     openUser: 'Abrir la ventana de términos del usuario',
     plain: 'Mostrar texto plano de ejemplo en la ventana del usuario',
-    plainHint: 'El editor arranca con un ejemplo largo en Markdown en español. Usá Leer para revisar el formato.',
+    plainHint: 'El editor arranca con un ejemplo largo en Markdown en español. Usa Leer para revisar el formato.',
     menu: 'Menú inferior de ejemplo',
+    pasteLabel: 'Pega un texto largo para previsualizarlo',
+    pastePreview: 'Previsualizar el texto pegado',
+    pasteHeading: 'Vista previa del texto pegado',
   },
   en: {
     banner: 'Local terms QA — fake data only',
@@ -26,6 +30,9 @@ const QA_COPY = {
     plain: 'Show the plain-text sample in the user window',
     plainHint: 'The editor starts with a long Spanish Markdown sample. Use Read to check formatting.',
     menu: 'Sample bottom menu',
+    pasteLabel: 'Paste long text to preview it',
+    pastePreview: 'Preview the pasted text',
+    pasteHeading: 'Preview of the pasted text',
   },
 } as const;
 
@@ -40,6 +47,8 @@ const TermsQaApp: React.FC = () => {
   const [liveContent, setLiveContent] = useState(TERMS_QA_SPANISH_SAMPLE);
   const [showUserTerms, setShowUserTerms] = useState(false);
   const [editorSeed, setEditorSeed] = useState(0);
+  const [pasted, setPasted] = useState('');
+  const [pastePreview, setPastePreview] = useState('');
 
   const openTerms = () => setView('terms');
 
@@ -92,6 +101,27 @@ const TermsQaApp: React.FC = () => {
               {qa.plain}
             </button>
             <p className="text-xs text-slate-500">{qa.plainHint}</p>
+            <label htmlFor="terms-qa-paste" className="block text-sm font-semibold">{qa.pasteLabel}</label>
+            <textarea
+              id="terms-qa-paste"
+              value={pasted}
+              onChange={(event) => setPasted(event.target.value)}
+              rows={8}
+              className="w-full min-h-[20dvh] p-3 border border-slate-300 rounded-md text-base"
+            />
+            <button
+              type="button"
+              className="min-h-11 w-full rounded-lg bg-purple-600 text-white font-semibold"
+              onClick={() => setPastePreview(pasted)}
+            >
+              {qa.pastePreview}
+            </button>
+            {pastePreview ? (
+              <div className="border border-slate-200 rounded-lg p-3" data-qa="paste-preview">
+                <p className="text-sm font-semibold mb-2">{qa.pasteHeading}</p>
+                <TermsMarkdown content={pastePreview} />
+              </div>
+            ) : null}
           </div>
         )}
 

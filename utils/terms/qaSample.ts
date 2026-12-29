@@ -1,33 +1,47 @@
 /** Long Spanish sample used only by the local terms QA harness. Never written to production. */
 export const TERMS_QA_SPANISH_SAMPLE = `# Términos y condiciones de TUFIX
 
-Bienvenido a **TUFIX**. Este texto de ejemplo sirve para revisar títulos, listas, negritas y enlaces en el editor local. No reemplaza los términos publicados.
+Bienvenido a **TUFIX**. Este texto de ejemplo sirve para revisar títulos, listas, negritas, *cursivas* y enlaces en el editor local. No reemplaza los términos publicados.
+
+---
 
 ## 1. Aceptación
 
-Al crear una cuenta o usar la aplicación, aceptás estos términos. Si no estás de acuerdo, no uses el servicio. Podés leer más en [el sitio de TUFIX](https://tufix.vercel.app).
+Al crear una cuenta o usar la aplicación, aceptas estos términos. Si no estás de acuerdo, no uses el servicio. Puedes leer más en [el sitio de TUFIX](https://tufix.vercel.app).
+
+> Estos términos de ejemplo no sustituyen el texto publicado.
 
 ## 2. Cuentas
 
-Para usar la mayoría de las funciones necesitás registrarte. Te comprometés a:
+Para usar la mayoría de las funciones necesitas registrarte. Te comprometes a:
 
 - Dar datos verdaderos, actuales y completos
+  - Nombre y correo vigentes
+  - Teléfono de contacto
 - Mantener tu correo y teléfono al día
 - No compartir tu acceso con otra persona
 - Avisarnos si ves un uso no autorizado
 
 Los trabajadores también deben completar la verificación de identidad antes de ofrecer servicios.
 
+### 2.1 Verificación
+
+#### Documentos
+
+La revisión puede pedir una foto del documento y una selfie.
+
 ## 3. Servicios y pagos
 
-TUFIX conecta a personas que buscan un servicio con prestadores independientes. **No somos parte** del acuerdo entre cliente y trabajador.
+TUFIX conecta a personas que buscan un servicio con prestadores independientes. **No somos parte** del acuerdo entre cliente y trabajador. El texto puede combinar ***negrita y cursiva***.
 
-1. El cliente pide un trabajo y recibe un presupuesto
-2. El pago queda retenido hasta que el cliente aprueba el trabajo
-3. TUFIX cobra una comisión de plataforma sobre cada transacción
-4. Si hay un desacuerdo, cualquiera de las partes puede abrir una disputa
+3. El cliente pide un trabajo y recibe un presupuesto
+4. El pago queda retenido hasta que el cliente aprueba el trabajo
+5. TUFIX cobra una comisión de plataforma sobre cada transacción
+6. Si hay un desacuerdo, cualquiera de las partes puede abrir una disputa
 
-Los pagos en Bolivia pueden usar el QR central de cobro. Conservá el comprobante hasta que el pago figure como verificado.
+1.1. Las cláusulas numeradas como 1.1 se leen como texto, no como una lista nueva.
+
+Los pagos en Bolivia pueden usar el QR central de cobro. Conserva el comprobante hasta que el pago figure como verificado.
 
 ## 4. Conducta
 
@@ -63,3 +77,10 @@ By using our application, you agree to be bound by these Terms of Service. Pleas
 2. Services
 Our platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.
 `;
+
+export function buildLongTermsSample(minChars = 60000): string {
+  const section = `${TERMS_QA_SPANISH_SAMPLE}\n\n`;
+  let text = '';
+  while (text.length < minChars) text += section;
+  return text;
+}

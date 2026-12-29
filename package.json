@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "terms-qa": "vite --host 0.0.0.0 --port 4173 --strictPort --open /terms-qa.html"
+    "terms-qa": "vite --host 0.0.0.0 --port 4173 --strictPort --open /terms-qa.html",
+    "terms-qa-standalone": "tsx scripts/build-terms-qa-standalone.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.2",
