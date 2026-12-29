@@ -30,6 +30,7 @@ export function appLocale(language?: string): string {
 
 export function formatDistanceToNow(dateString: string, t: (key: string) => string): string {
   const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return t('unknown date');
   const now = new Date();
   const isToday = date.toDateString() === now.toDateString();
   const isYesterday = new Date(now.getTime() - 86400000).toDateString() === date.toDateString();

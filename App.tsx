@@ -41,6 +41,11 @@ import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, arra
 import { documentIdOrNull, filtersForSession, incomingCallQuery, withDocumentId } from './utils/firestoreSafe';
 import { normalizeUser, normalizeWorker } from './utils/profileSafe';
 import {
+  decideLoginProfile,
+  isBookableWorker,
+  isCompleteProfile,
+} from './utils/profileRecords';
+import {
   dashboardScreenForRole,
   isDualRoleAccount,
   nextScreenForSession,
@@ -875,13 +880,14 @@ const AppInner: React.FC = () => {
       accountKind,
       dualRole: isDualRoleAccount(email),
     });
-    const [primary, secondary] = collections;
-    await setDoc(doc(db, primary, uid), { activeSessionId: sessionId }, { merge: true });
-    if (!secondary) return;
-    const secondaryRef = doc(db, secondary, uid);
-    const secondarySnap = await getDoc(secondaryRef);
-    if (secondarySnap.exists()) {
-      await setDoc(secondaryRef, { activeSessionId: sessionId }, { merge: true });
+    // updateDoc fails when the document is missing. setDoc(..., { merge: true })
+    // would create a stub with only activeSessionId, which later showed up as a
+    // blank provider. Dual-role still writes both documents when each exists.
+    for (const collectionName of collections) {
+      const profileRef = doc(db, collectionName, uid);
+      const profileSnap = await getDoc(profileRef);
+      if (!profileSnap.exists()) continue;
+      await updateDoc(profileRef, { activeSessionId: sessionId });
     }
   };
 
@@ -1011,7 +1017,10 @@ const AppInner: React.FC = () => {
               // Update user/worker document with the token
               const collectionName = userType === 'worker' ? 'workers' : 'users';
               const userRef = doc(db, collectionName, userId);
-              await setDoc(userRef, { fcmToken: token }, { merge: true });
+              const existingProfile = await getDoc(userRef);
+              if (existingProfile.exists()) {
+                await updateDoc(userRef, { fcmToken: token });
+              }
             }
           }
         } catch (error) {
@@ -1068,9 +1077,11 @@ const AppInner: React.FC = () => {
       const userId = documentIdOrNull(currentUser.id);
       if (!userId) return;
       const collectionName = userType === 'user' ? 'users' : 'workers';
-      await setDoc(doc(db, collectionName, userId), {
-        has_completed_onboarding: true
-      }, { merge: true });
+      const profileRef = doc(db, collectionName, userId);
+      const existingProfile = await getDoc(profileRef);
+      if (existingProfile.exists()) {
+        await updateDoc(profileRef, { has_completed_onboarding: true });
+      }
     } catch (error) {
       console.error("Failed to update onboarding status", error);
     }
@@ -1091,12 +1102,24 @@ const AppInner: React.FC = () => {
       const userId = documentIdOrNull(currentUser.id);
       if (!userId) return;
       const collectionName = userType === 'user' ? 'users' : 'workers';
-      await setDoc(doc(db, collectionName, userId), {
-        has_completed_menu_onboarding: true
-      }, { merge: true });
+      const profileRef = doc(db, collectionName, userId);
+      const existingProfile = await getDoc(profileRef);
+      if (existingProfile.exists()) {
+        await updateDoc(profileRef, { has_completed_menu_onboarding: true });
+      }
     } catch (error) {
       console.error("Failed to update menu onboarding status", error);
     }
+  };
+
+  const refuseLogin = async (messageKey: string): Promise<string> => {
+    sessionClaimPendingRef.current = false;
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error('Failed to sign out after a refused login:', error);
+    }
+    return messageKey;
   };
 
   const handleLogin = async (type: UserType, formData: any): Promise<string | null> => {
@@ -1106,36 +1129,35 @@ const AppInner: React.FC = () => {
       const uid = data.user?.uid;
       if (!uid) throw new Error('No user UID returned from Firebase Auth');
 
-      if (type === 'user') {
-        const userDocRef = doc(db, 'users', uid);
-        const userDoc = await getDoc(userDocRef);
-        let user: User;
+      const loginEmail = (formData.email || data.user?.email || '') as string;
+      const dualRole = isDualRoleAccount(loginEmail);
 
-        if (userDoc.exists()) {
-          const loaded = withDocumentId(userDoc.data() as User, userDoc.id);
-          if (!loaded) throw new Error('User profile is missing an id');
-          user = loaded;
-        } else {
-          // Recreate user if missing. Admin access is a custom claim, not userType.
-          user = {
-            id: uid,
-            name: (formData.email || '').split('@')[0], // Fallback name
-            email: formData.email,
-            password: formData.password,
-            location: '',
-            avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
-            signupDate: new Date().toISOString(),
-            lastLoginDate: new Date().toISOString(),
-            rating: 0,
-            reviews: [],
-            idNumber: '000-00-0000',
-            phoneNumber: { code: '+1', number: '555-555-5555' },
-            verificationStatus: 'approved',
-            country: DEFAULT_MARKET_COUNTRY,
-            userType: 'user',
-          };
-          await setDoc(userDocRef, user);
+      if (type === 'user') {
+        const userDoc = await getDoc(doc(db, 'users', uid));
+        const workerDoc = await getDoc(doc(db, 'workers', uid));
+        const requestedDoc = userDoc.exists() ? { ...(userDoc.data() as User), id: userDoc.id } : null;
+        const otherDoc = workerDoc.exists() ? { ...(workerDoc.data() as Worker), id: workerDoc.id } : null;
+        const decision = decideLoginProfile({
+          requested: 'user',
+          dualRole,
+          requestedDoc,
+          otherDoc,
+        });
+
+        if (decision.action === 'wrong_role') {
+          return refuseLogin('account is worker use worker login');
         }
+        if (decision.action === 'missing_profile') {
+          return refuseLogin('profile missing contact support');
+        }
+        if (decision.action === 'incomplete_profile') {
+          return refuseLogin('profile incomplete contact support');
+        }
+
+        const sourceDoc = decision.action === 'use_other_for_dual_role' ? workerDoc : userDoc;
+        const loaded = withDocumentId(sourceDoc.data() as User, sourceDoc.id);
+        if (!loaded) throw new Error('User profile is missing an id');
+        const user = loaded;
 
         const previousSessionId = typeof user.activeSessionId === 'string' ? user.activeSessionId : null;
         const newSessionId = createDeviceSessionId();
@@ -1149,12 +1171,11 @@ const AppInner: React.FC = () => {
         finishDeviceSessionClaim(newSessionId);
 
         setCurrentUser(user);
-        const loginEmail = user.email || formData.email;
         // Profile userType is 'admin' for this account. Do not copy it into the
         // session until the person picks Admin, Client, or Worker.
         const sessionRole = sessionRoleForLogin({
           accountKind: 'user',
-          email: loginEmail,
+          email: user.email || formData.email,
           profileUserType: user.userType,
         });
         if (!sessionRole) {
@@ -1165,55 +1186,44 @@ const AppInner: React.FC = () => {
         setUserType(sessionRole);
         return null;
       } else if (type === 'worker') {
-        const workerDocRef = doc(db, 'workers', uid);
-        const workerDoc = await getDoc(workerDocRef);
-        let worker: Worker;
+        const workerDoc = await getDoc(doc(db, 'workers', uid));
+        const userDoc = await getDoc(doc(db, 'users', uid));
+        const requestedDoc = workerDoc.exists() ? { ...(workerDoc.data() as Worker), id: workerDoc.id } : null;
+        const otherDoc = userDoc.exists() ? { ...(userDoc.data() as User), id: userDoc.id } : null;
+        const decision = decideLoginProfile({
+          requested: 'worker',
+          dualRole,
+          requestedDoc,
+          otherDoc,
+        });
 
-        if (workerDoc.exists()) {
-          const loaded = withDocumentId(workerDoc.data() as Worker, workerDoc.id);
-          if (!loaded) throw new Error('Worker profile is missing an id');
-          worker = loaded;
-        } else {
-          // Recreate worker if missing
-          worker = {
-            id: uid,
-            name: (formData.email || '').split('@')[0], // Fallback name
-            email: formData.email,
-            password: formData.password,
-            service: ServiceCategory.HANDYMAN,
-            jobTypes: ['General Repairs'],
-            location: '',
-            regions: ['Downtown'],
-            avgJobCost: { amount: 100, currency: 'BOB' },
-            bio: 'Restored service provider profile.',
-            avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
-            rating: 0,
-            reviews: [],
-            availability: {
-              Monday: { start: '09:00', end: '17:00' },
-              Tuesday: { start: '09:00', end: '17:00' },
-              Wednesday: { start: '09:00', end: '17:00' },
-              Thursday: { start: '09:00', end: '17:00' },
-              Friday: { start: '09:00', end: '17:00' },
-              Saturday: null,
-              Sunday: null,
-            },
-            signupDate: new Date().toISOString(),
-            lastLoginDate: new Date().toISOString(),
-            idNumber: '000-00-0000',
-            phoneNumber: { code: '+1', number: '555-555-5555' },
-            verificationStatus: 'pending',
-            country: DEFAULT_MARKET_COUNTRY,
-            userType: 'worker',
-          };
-          await setDoc(workerDocRef, worker);
+        if (decision.action === 'wrong_role') {
+          return refuseLogin('account is client use client login');
+        }
+        if (decision.action === 'missing_profile') {
+          return refuseLogin('profile missing contact support');
+        }
+        if (decision.action === 'incomplete_profile') {
+          return refuseLogin('profile incomplete contact support');
         }
 
-        if (worker.verificationStatus === 'pending') {
-            return "Your account is awaiting verification. You will be notified once it's approved.";
-        }
-        if (worker.verificationStatus === 'declined') {
-            return `Your account application was declined. Reason: ${worker.declineReason || 'No reason provided.'}`;
+        const sourceDoc = decision.action === 'use_other_for_dual_role' ? userDoc : workerDoc;
+        const loaded = withDocumentId(sourceDoc.data() as Worker, sourceDoc.id);
+        if (!loaded) throw new Error('Worker profile is missing an id');
+        const worker = loaded;
+
+        // Dual-role accounts skip the pending/declined gate so the role picker
+        // still opens. Regular workers keep the existing verification checks.
+        // A missing verificationStatus is not treated as approved for booking.
+        // Login still allows a missing status so older workers and the dual-role
+        // admin worker document are not locked out.
+        if (!dualRole && decision.action === 'use_requested') {
+          if (worker.verificationStatus === 'pending') {
+              return "Your account is awaiting verification. You will be notified once it's approved.";
+          }
+          if (worker.verificationStatus === 'declined') {
+              return `Your account application was declined. Reason: ${worker.declineReason || 'No reason provided.'}`;
+          }
         }
 
         const previousSessionId = typeof worker.activeSessionId === 'string' ? worker.activeSessionId : null;
@@ -1465,6 +1475,10 @@ const AppInner: React.FC = () => {
 
   const handleBookNow = (worker: Worker, selection?: { date?: string; time?: string }) => {
     if (userType === 'user') {
+      if (!isBookableWorker(worker)) {
+        showAlert(t('no professionals found'));
+        return;
+      }
       setView({ screen: 'BOOKING', worker, date: selection?.date, time: selection?.time });
     } else {
       showAlert(t('please log in as a user to book a service'));
@@ -1472,6 +1486,10 @@ const AppInner: React.FC = () => {
   };
 
   const handleBookingSubmit = async (details: { worker: Worker; date: string; time: string; description: string; location: string; coordinates: Coordinates; }) => {
+    if (!isBookableWorker(details.worker)) {
+      showToast(t('booking request failed'), 'error');
+      return;
+    }
     const newJob: JobRequest = {
       id: `job-${Date.now()}`,
       user: currentUser as User,
@@ -2536,7 +2554,7 @@ const AppInner: React.FC = () => {
       case 'USER_DASHBOARD':
         return <UserDashboard 
           key={homeResetKey}
-          workers={(allWorkers || []).filter(w => w.verificationStatus === 'approved')}
+          workers={(allWorkers || []).filter(w => isBookableWorker(w))}
           jobRequests={jobRequests}
           currentUserCountry={currentUser?.country}
           selectedCategory={selectedCategory}
@@ -2699,7 +2717,7 @@ const AppInner: React.FC = () => {
             const reviewsFromWorkers = jobData.map(j => j.workerReview).filter((r): r is Review => !!r);
             return { ...u, reviews: reviewsFromWorkers };
         });
-        const pendingWorkers = (workers || []).filter(w => w.verificationStatus === 'pending');
+        const pendingWorkers = (workers || []).filter(w => w.verificationStatus === 'pending' && isCompleteProfile(w));
         return <AdminDashboard 
             users={usersWithUpdatedData} 
             workers={workers} 

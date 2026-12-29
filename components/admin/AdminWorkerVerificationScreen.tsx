@@ -83,7 +83,7 @@ const AdminWorkerVerificationScreen: React.FC<AdminWorkerVerificationScreenProps
             </div>
 
             {showDeclineModal && (
-                <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex items-center justify-center p-4">
+                <div className="fixed inset-0 bg-black bg-opacity-60 modal-overlay flex items-center justify-center p-4">
                     <div className="bg-white rounded-xl shadow-lg w-full max-w-md p-6">
                         <h2 className="text-xl font-bold mb-4 text-black">{t('decline application')}</h2>
                         <p className="text-sm text-black opacity-70 mb-4">{t('decline application description')}</p>

@@ -60,9 +60,9 @@ const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ worker, jobRequests, 
 
   return (
     <div className="container mx-auto max-w-5xl space-y-8">
-      <div className="bg-slate-50 border border-slate-200 p-6 rounded-xl shadow-sm flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold text-black">{t('welcome_back', { name: worker.name })}</h1>
+      <div className="bg-slate-50 border border-slate-200 p-4 sm:p-6 rounded-xl shadow-sm">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold text-black break-words">{t('welcome_back', { name: worker.name })}</h1>
           <p className="text-black mt-1">{t('worker_dashboard_subtitle')}</p>
         </div>
       </div>
