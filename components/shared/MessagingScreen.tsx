@@ -9,6 +9,7 @@ import ReceiptModal from './ReceiptModal';
 import InvoiceCard from './InvoiceCard';
 import { storage } from '../../firebase';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
+import { CHAT_VIDEO_UPLOADS_ENABLED } from '../../utils/privacy';
 
 interface MessagingScreenProps {
   currentUser: User | Worker;
@@ -67,99 +68,6 @@ const compressImageToBase64 = (file: File): Promise<string> => {
   });
 };
 
-const readVideoAsBase64 = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      resolve(e.target?.result as string);
-    };
-    reader.onerror = () => reject(new Error('Failed to read video file'));
-    reader.readAsDataURL(file);
-  });
-};
-
-const uploadToTmpFiles = (file: File, onProgress: (progress: number) => void): Promise<string> => {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', 'https://tmpfiles.org/api/v1/upload', true);
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) {
-        const progress = Math.round((event.loaded / event.total) * 100);
-        onProgress(progress);
-      }
-    };
-
-    xhr.onload = () => {
-      if (xhr.status === 200) {
-        try {
-          const response = JSON.parse(xhr.responseText);
-          if (response.status === 'success' && response.data?.url) {
-            const url = response.data.url;
-            const directUrl = url.replace('https://tmpfiles.org/', 'https://tmpfiles.org/dl/');
-            resolve(directUrl);
-          } else {
-            reject(new Error('Unexpected response format from tmpfiles.org'));
-          }
-        } catch (e) {
-          reject(new Error('Failed to parse response from tmpfiles.org'));
-        }
-      } else {
-        reject(new Error(`Upload failed with status ${xhr.status}`));
-      }
-    };
-
-    xhr.onerror = () => {
-      reject(new Error('Network error during upload to tmpfiles.org'));
-    };
-
-    xhr.send(formData);
-  });
-};
-
-const uploadToPixeldrain = (file: File, onProgress: (progress: number) => void): Promise<string> => {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', 'https://pixeldrain.com/api/file', true);
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) {
-        const progress = Math.round((event.loaded / event.total) * 100);
-        onProgress(progress);
-      }
-    };
-
-    xhr.onload = () => {
-      if (xhr.status === 200 || xhr.status === 201) {
-        try {
-          const response = JSON.parse(xhr.responseText);
-          if (response.success && response.id) {
-            resolve(`https://pixeldrain.com/api/file/${response.id}`);
-          } else {
-            reject(new Error('Unexpected response format from pixeldrain.com'));
-          }
-        } catch (e) {
-          reject(new Error('Failed to parse response from pixeldrain.com'));
-        }
-      } else {
-        reject(new Error(`Upload failed with status ${xhr.status}`));
-      }
-    };
-
-    xhr.onerror = () => {
-      reject(new Error('Network error during upload to pixeldrain.com'));
-    };
-
-    xhr.send(formData);
-  });
-};
-
 const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherParticipant, messages, invoices, jobRequests = [], onSendMessage, onPayInvoice, onUpdateJobLocation, onMarkAsRead, onViewProfile, onStartCall, onBack, isReadOnly = false, t }) => {
   const [newMessage, setNewMessage] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -199,6 +107,11 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    if (file?.type.startsWith('video/') && !CHAT_VIDEO_UPLOADS_ENABLED) {
+      alert(t('chat video uploads disabled'));
+      e.target.value = '';
+      return;
+    }
     if (file) {
       setSelectedFile(file);
       const url = URL.createObjectURL(file);
@@ -217,66 +130,34 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
       const isVideo = selectedFile.type.startsWith('video/');
       
       if (isVideo) {
-        if (selectedFile.size > 10 * 1024 * 1024) {
-          alert('El video es demasiado grande. Por favor, selecciona un video de menos de 10 MB.');
+        if (!CHAT_VIDEO_UPLOADS_ENABLED) {
+          alert(t('chat video uploads disabled'));
           setIsUploading(false);
           setUploadProgress(null);
           return;
         }
-        
-        // Upload to Firebase Storage with a public upload fallback if it fails or hangs
-        const fileExtension = selectedFile.name.split('.').pop() || 'mp4';
-        const storageRef = ref(storage, `chat_videos/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`);
-        const uploadTask = uploadBytesResumable(storageRef, selectedFile);
-        
-        let downloadUrl = '';
-        try {
-          let didProgress = false;
-          const timeoutId = setTimeout(() => {
-            if (!didProgress) {
-              console.log("Firebase storage upload timed out at 0%. Cancelling and falling back.");
-              uploadTask.cancel();
-            }
-          }, 2500);
-
-          await new Promise<void>((resolve, reject) => {
-            uploadTask.on(
-              'state_changed',
-              (snapshot) => {
-                if (snapshot.bytesTransferred > 0) {
-                  didProgress = true;
-                  clearTimeout(timeoutId);
-                }
-                const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-                setUploadProgress(progress);
-              },
-              (error) => {
-                clearTimeout(timeoutId);
-                reject(error);
-              },
-              () => {
-                clearTimeout(timeoutId);
-                resolve();
-              }
-            );
-          });
-          downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-        } catch (err: any) {
-          console.warn("Firebase Storage upload failed or was canceled. Trying pixeldrain.com fallback...", err);
-          setUploadProgress(0);
-          try {
-            downloadUrl = await uploadToPixeldrain(selectedFile, (progress) => {
-              setUploadProgress(progress);
-            });
-          } catch (pxErr) {
-            console.warn("Pixeldrain upload failed. Trying tmpfiles.org fallback...", pxErr);
-            setUploadProgress(0);
-            downloadUrl = await uploadToTmpFiles(selectedFile, (progress) => {
-              setUploadProgress(progress);
-            });
-          }
+        if (selectedFile.size > 10 * 1024 * 1024) {
+          alert(t('chat video too large'));
+          setIsUploading(false);
+          setUploadProgress(null);
+          return;
         }
-        
+        const conversationId = `conv_${[currentUser.id, otherParticipant.id].sort().join('_')}`;
+        const fileExtension = selectedFile.name.split('.').pop() || 'mp4';
+        const storageRef = ref(storage, `chat_videos/${conversationId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`);
+        const uploadTask = uploadBytesResumable(storageRef, selectedFile, { contentType: selectedFile.type || 'video/mp4' });
+        await new Promise<void>((resolve, reject) => {
+          uploadTask.on(
+            'state_changed',
+            (snapshot) => {
+              const progress = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+              setUploadProgress(progress);
+            },
+            (error) => reject(error),
+            () => resolve(),
+          );
+        });
+        const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
         onSendMessage(otherParticipant.id, { videoUrl: downloadUrl });
       } else {
         // Simulate progress for smooth UI experience
@@ -477,7 +358,7 @@ const MessagingScreen: React.FC<MessagingScreenProps> = ({ currentUser, otherPar
                   </div>
               ) : (
                   <form onSubmit={handleTextSubmit} className="flex items-center space-x-2">
-                    <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept="image/*,video/*" className="hidden" />
+                    <input type="file" ref={fileInputRef} onChange={handleFileSelect} accept={CHAT_VIDEO_UPLOADS_ENABLED ? 'image/*,video/*' : 'image/*'} className="hidden" />
                     <button type="button" onClick={() => fileInputRef.current?.click()} className="p-2 text-black hover:text-purple-600 rounded-full hover:bg-slate-100 transition">
                         <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
                     </button>

@@ -1070,7 +1070,22 @@ const translations: Record<Language, Record<string, string>> = {
         "qr save failed rules": "The receiving QR could not be saved. If the new Firestore rules are not published yet, ask an admin to publish them.",
         "payout bank reference": "Bank reference (optional)",
         "terms save failed": "Could not save the Terms. Please try again.",
-        "qr save blocked expired": "This QR is no longer valid. Upload a current receiving QR before saving."
+        "qr save blocked expired": "This QR is no longer valid. Upload a current receiving QR before saving.",
+        "admin support access": "Support access",
+        "admin support access hint": "Passwords are never shown. You can open a read-only view of what this person sees, or send them a password reset link.",
+        "view as this user": "View as this user",
+        "send password reset link": "Send password reset link",
+        "admin password reset sent": "If that email is registered, a reset link is on its way.",
+        "view as read only banner": "Read-only view as {name}",
+        "view as read only detail": "You are still signed in as admin. This view cannot act as the user, and it does not replace their session.",
+        "view as user missing": "That profile is not available.",
+        "public profile backfill title": "Public profile directory",
+        "public profile backfill hint": "Copy only the public fields into the directory other users can read. This does not delete passwords or private profile data.",
+        "public profile backfill action": "Backfill public profiles",
+        "public profile backfill done": "Public profiles updated: {count}",
+        "public profile backfill failed": "Could not backfill public profiles. Publish the publicProfiles rules first.",
+        "chat video uploads disabled": "Chat video uploads are turned off until private storage is ready. Existing videos stay in the conversation.",
+        "chat video too large": "That video is too large. Choose a video under 10 MB."
     },
     es: {
         "user_login": "Inicia sesión para encontrar a tu trabajador",
@@ -2530,7 +2545,22 @@ const translations: Record<Language, Record<string, string>> = {
         "qr save failed rules": "No se pudo guardar el QR de cobro. Si las nuevas reglas de Firestore aún no están publicadas, pedile a un admin que las publique.",
         "payout bank reference": "Referencia bancaria (opcional)",
         "terms save failed": "No se pudieron guardar los Términos. Intentá de nuevo.",
-        "qr save blocked expired": "Este QR ya no es válido. Subí un QR de cobro vigente antes de guardar."
+        "qr save blocked expired": "Este QR ya no es válido. Subí un QR de cobro vigente antes de guardar.",
+        "admin support access": "Acceso de soporte",
+        "admin support access hint": "Las contraseñas nunca se muestran. Podés abrir una vista de solo lectura de lo que ve esta persona, o enviarle un enlace para restablecer la contraseña.",
+        "view as this user": "Ver como este usuario",
+        "send password reset link": "Enviar enlace para restablecer la contraseña",
+        "admin password reset sent": "Si ese correo está registrado, el enlace de restablecimiento ya está en camino.",
+        "view as read only banner": "Vista de solo lectura como {name}",
+        "view as read only detail": "Seguís conectado como admin. Esta vista no puede actuar como el usuario y no reemplaza su sesión.",
+        "view as user missing": "Ese perfil no está disponible.",
+        "public profile backfill title": "Directorio de perfiles públicos",
+        "public profile backfill hint": "Copia solo los campos públicos al directorio que pueden leer los demás. Esto no borra contraseñas ni datos privados.",
+        "public profile backfill action": "Completar perfiles públicos",
+        "public profile backfill done": "Perfiles públicos actualizados: {count}",
+        "public profile backfill failed": "No se pudieron completar los perfiles públicos. Publicá primero las reglas de publicProfiles.",
+        "chat video uploads disabled": "La subida de videos al chat está apagada hasta que el almacenamiento privado esté listo. Los videos existentes siguen en la conversación.",
+        "chat video too large": "Ese video es demasiado grande. Elegí un video de menos de 10 MB."
     }
 };
 

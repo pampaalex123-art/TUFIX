@@ -13,6 +13,8 @@ interface ClientProfileAdminViewProps {
   invoices: Invoice[];
   onBack: () => void;
   onViewConversation: (conversationId: string) => void;
+  onViewAsUser?: () => void;
+  onSendPasswordReset?: () => void;
   t: (key: string) => string;
 }
 
@@ -31,7 +33,7 @@ const getStatusBadge = (status: JobRequest['status'], t: (key: string) => string
     }
 };
 
-const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, jobs, workers, messages, invoices, onBack, onViewConversation, t }) => {
+const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, jobs, workers, messages, invoices, onBack, onViewConversation, onViewAsUser, onSendPasswordReset, t }) => {
 
   const workerMap = new Map<string, Worker>(workers.map(w => [w.id, w]));
   const sortedJobs = [...jobs].sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -174,42 +176,16 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
 
         </div>
         
-        {/* Credentials and History Section (Only visible to admin) */}
-        <div className="bg-slate-50 border-t border-slate-200 p-8">
-            <h2 className="text-2xl font-bold text-slate-900 mb-6">Credenciales de Acceso</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-                    <h3 className="font-semibold text-slate-800 mb-4">Credenciales Actuales</h3>
-                    <div className="space-y-3 text-sm">
-                        <p className="flex justify-between border-b border-slate-100 pb-2">
-                            <span className="text-slate-500 font-medium">Email:</span>
-                            <span className="text-slate-900 font-semibold select-all">{user.email}</span>
-                        </p>
-                        <p className="flex justify-between border-b border-slate-100 pb-2">
-                            <span className="text-slate-500 font-medium">Contraseña:</span>
-                            <span className="text-slate-900 font-semibold select-all font-mono">{user.password || '(No registrada)'}</span>
-                        </p>
-                    </div>
-                </div>
-                <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-                    <h3 className="font-semibold text-slate-800 mb-4">Historial de Cambios</h3>
-                    <div className="space-y-3 max-h-[160px] overflow-y-auto pr-2 text-xs">
-                        {asArray(user.credentialsHistory).length > 0 ? (
-                            asArray<{ email: string; password?: string; updatedAt: string }>(user.credentialsHistory).map((item, idx) => (
-                                <div key={idx} className="border-b border-slate-100 pb-2">
-                                    <div className="flex justify-between text-slate-400 font-medium mb-1">
-                                        <span>Modificación #{idx + 1}</span>
-                                        <span>{new Date(item.updatedAt).toLocaleString()}</span>
-                                    </div>
-                                    <p className="text-slate-700">Email: <span className="font-semibold text-slate-900">{item.email}</span></p>
-                                    <p className="text-slate-700">Contraseña: <span className="font-semibold text-slate-900 font-mono">{item.password || '••••••••'}</span></p>
-                                </div>
-                            ))
-                        ) : (
-                            <p className="text-slate-500 italic">No hay historial registrado.</p>
-                        )}
-                    </div>
-                </div>
+        <div className="bg-slate-50 border-t border-slate-200 p-4 sm:p-8">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mb-3">{t('admin support access')}</h2>
+            <p className="text-sm text-slate-600 mb-4">{t('admin support access hint')}</p>
+            <div className="flex flex-col sm:flex-row gap-3">
+                <button type="button" onClick={onViewAsUser} className="w-full sm:w-auto bg-purple-600 text-white font-bold py-3 px-4 rounded-lg">
+                    {t('view as this user')}
+                </button>
+                <button type="button" onClick={onSendPasswordReset} className="w-full sm:w-auto bg-white border border-slate-300 text-black font-bold py-3 px-4 rounded-lg">
+                    {t('send password reset link')}
+                </button>
             </div>
         </div>
 

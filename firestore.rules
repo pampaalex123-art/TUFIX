@@ -45,7 +45,52 @@ service cloud.firestore {
     function ownerProfileUpdateSafe() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return !changed.hasAny(['userType', 'verificationStatus', 'rating', 'reviews', 'payoutDetails'])
-        && verificationPhotosAllowed();
+        && verificationPhotosAllowed()
+        && secretFieldsUnchangedOrRemoved();
+    }
+
+    // Leftover password fields may stay until the owner-approved cleanup.
+    // New writes cannot add or change them. Removing them is allowed.
+    function secretFieldsUnchangedOrRemoved() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let passwordOk = !after.keys().hasAny(['password'])
+        || (before.keys().hasAny(['password']) && after.password == before.password);
+      let historyOk = !after.keys().hasAny(['credentialsHistory'])
+        || (before.keys().hasAny(['credentialsHistory']) && after.credentialsHistory == before.credentialsHistory);
+      return passwordOk && historyOk;
+    }
+
+    function profileCreateHasNoSecrets() {
+      return !request.resource.data.keys().hasAny(['password', 'credentialsHistory']);
+    }
+
+    function publicProfileKeysOk() {
+      return request.resource.data.keys().hasOnly([
+          'id', 'name', 'avatarUrl', 'userType', 'country', 'rating', 'reviews',
+          'service', 'jobTypes', 'location', 'regions', 'avgJobCost', 'bio',
+          'availability', 'availabilityOverrides', 'verificationStatus',
+          'certificates', 'signupDate'
+        ])
+        && !request.resource.data.keys().hasAny([
+          'password', 'credentialsHistory', 'email', 'phoneNumber', 'idNumber',
+          'idPhotoUrl', 'selfiePhotoUrl', 'paymentMethods', 'fcmToken',
+          'activeSessionId', 'coordinates', 'payoutDetails'
+        ]);
+    }
+
+    function jobClientSnapshotSafe() {
+      let user = request.resource.data.user;
+      return user.keys().hasOnly(['id', 'name', 'avatarUrl', 'rating', 'userType'])
+        && !user.keys().hasAny(['password', 'credentialsHistory', 'email', 'phoneNumber', 'idNumber', 'location', 'coordinates']);
+    }
+
+    function jobPaymentVerified(jobId) {
+      let jobPath = /databases/$(database)/documents/jobRequests/$(jobId);
+      return exists(jobPath)
+        && get(jobPath).data.keys().hasAny(['invoiceId'])
+        && exists(/databases/$(database)/documents/invoices/$(get(jobPath).data.invoiceId))
+        && get(/databases/$(database)/documents/invoices/$(get(jobPath).data.invoiceId)).data.status in ['held', 'released'];
     }
 
     function workerIdSame() {
@@ -201,24 +246,37 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdmin() || (isOwner(userId) && publicUserTypeOnCreate());
-      allow update: if isAdmin() || (isOwner(userId) && ownerProfileUpdateSafe());
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if (isAdmin() || (isOwner(userId) && publicUserTypeOnCreate()))
+        && profileCreateHasNoSecrets();
+      allow update: if (isAdmin() && secretFieldsUnchangedOrRemoved())
+        || (isOwner(userId) && ownerProfileUpdateSafe());
       allow delete: if isAdmin();
     }
 
     match /workers/{workerId} {
+      allow read: if isOwner(workerId) || isAdmin();
+      allow create: if (isAdmin()
+        || (isOwner(workerId) && publicUserTypeOnCreate() && workerVerificationOnCreateOk()))
+        && profileCreateHasNoSecrets();
+      allow update: if (isAdmin() && secretFieldsUnchangedOrRemoved())
+        || (isOwner(workerId) && ownerProfileUpdateSafe());
+      allow delete: if isAdmin();
+    }
+
+    match /publicProfiles/{profileId} {
       allow read: if isAuthenticated();
-      allow create: if isAdmin()
-        || (isOwner(workerId) && publicUserTypeOnCreate() && workerVerificationOnCreateOk());
-      allow update: if isAdmin() || (isOwner(workerId) && ownerProfileUpdateSafe());
+      allow create, update: if (isAdmin() || isOwner(profileId)) && publicProfileKeysOk();
       allow delete: if isAdmin();
     }
 
     // Job documents store the client on `user.id` (and may also use userId/clientId).
     match /jobRequests/{jobId} {
       allow read: if isAuthenticated() && (isJobParty(resource.data) || isAdmin());
-      allow create: if isAuthenticated() && (isAdmin() || (isJobClient(request.resource.data) && jobCreateSafe()));
+      allow create: if isAuthenticated() && (
+        isAdmin()
+        || (isJobClient(request.resource.data) && jobCreateSafe() && jobClientSnapshotSafe())
+      );
       allow update: if isAdmin() || (
         isAuthenticated()
         && isJobParty(resource.data)
@@ -469,6 +527,37 @@ service cloud.firestore {
     // Payment webhook idempotency keys. Admin SDK only.
     match /processedPaymentEvents/{eventId} {
       allow read, write: if false;
+    }
+
+    match /jobLocations/{jobId} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && resource.data.clientId == request.auth.uid)
+        || (
+          isAuthenticated()
+          && resource.data.workerId == request.auth.uid
+          && jobPaymentVerified(jobId)
+        );
+      allow create: if isAuthenticated()
+        && request.resource.data.clientId == request.auth.uid
+        && request.resource.data.jobId == jobId;
+      allow update: if isAdmin()
+        || (
+          isAuthenticated()
+          && resource.data.clientId == request.auth.uid
+          && request.resource.data.clientId == resource.data.clientId
+          && request.resource.data.workerId == resource.data.workerId
+          && request.resource.data.jobId == jobId
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.adminId == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.keys().hasOnly(['adminId', 'action', 'targetUserId', 'targetRole', 'createdAt']);
+      allow update, delete: if false;
     }
 
     match /calls/{callId} {

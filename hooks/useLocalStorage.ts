@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { sanitizeSessionCache } from '../utils/privacy';
 
 // A helper function to safely parse JSON
 const safelyParseJSON = <T,>(json: string | null): T | null => {
@@ -19,7 +20,11 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
 
     try {
       const item = window.localStorage.getItem(key);
-      return item ? (safelyParseJSON(item) as T) : initialValue;
+      const parsed = item ? (safelyParseJSON(item) as T) : initialValue;
+      if (key === 'currentUser_v5' && parsed && typeof parsed === 'object') {
+        return sanitizeSessionCache(parsed) as T;
+      }
+      return parsed;
     } catch (error) {
       console.warn(`Error reading localStorage key “${key}”:`, error);
       return initialValue;
@@ -37,8 +42,11 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
 
     try {
       const valueToStore = value instanceof Function ? value(storedValue) : value;
+      const persisted = key === 'currentUser_v5' && valueToStore && typeof valueToStore === 'object'
+        ? sanitizeSessionCache(valueToStore)
+        : valueToStore;
       setStoredValue(valueToStore);
-      window.localStorage.setItem(key, JSON.stringify(valueToStore));
+      window.localStorage.setItem(key, JSON.stringify(persisted));
     } catch (error) {
       console.warn(`Error setting localStorage key “${key}”:`, error);
     }
