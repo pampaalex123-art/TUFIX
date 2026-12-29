@@ -1,6 +1,5 @@
-
-
 import React from 'react';
+import TermsMarkdown from './TermsMarkdown';
 
 interface TermsModalProps {
   content: string;
@@ -17,7 +16,7 @@ const TermsModal: React.FC<TermsModalProps> = ({ content, onClose, t }) => {
         </div>
         
         <div className="p-6 overflow-y-auto flex-grow">
-          <pre className="whitespace-pre-wrap text-sm text-black font-sans">{content}</pre>
+          <TermsMarkdown content={content} />
         </div>
 
         <div className="p-4 bg-slate-50 border-t flex justify-end flex-shrink-0 modal-footer-safe">
