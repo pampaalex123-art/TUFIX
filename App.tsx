@@ -46,6 +46,11 @@ import {
   sessionRoleAfterProfileSnapshot,
   sessionRoleForLogin,
 } from './utils/roleSession';
+import {
+  createDeviceSessionId,
+  evaluateDeviceSession,
+  sessionCollectionsForLogin,
+} from './utils/deviceSession';
 import { useTranslations, Language } from './components/shared/LoginScreen';
 import { Worker, User, JobRequest, ServiceCategory, UserType, AppNotification, Message, Conversation, Invoice, Review, InvoiceLineItem, Transaction, Dispute, DisputeMessage, Coordinates, CallSession } from './types';
 import { DEFAULT_MARKET_COUNTRY, resolveSignupCountry } from './constants';
@@ -224,6 +229,10 @@ const AppInner: React.FC = () => {
   ));
   const [userType, setUserType] = useLocalStorage<UserType | null>('userType_v5', null);
   const [currentSessionId, setCurrentSessionId] = useLocalStorage<string | null>('activeSessionId_v5', null);
+  const localSessionIdRef = useRef<string | null>(currentSessionId);
+  const sessionClaimPendingRef = useRef(false);
+  const replacedSessionIdRef = useRef<string | null>(null);
+  const confirmedLocalSessionRef = useRef(false);
   const [view, setView] = useState<View>({ screen: 'AUTH' });
   const [supportAdminId, setSupportAdminId] = useState<string | null>(null);
 
@@ -837,6 +846,45 @@ const AppInner: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!sessionClaimPendingRef.current) {
+      localSessionIdRef.current = currentSessionId;
+    }
+  }, [currentSessionId]);
+
+  const beginDeviceSessionClaim = (nextSessionId: string, replacedSessionId: string | null) => {
+    localSessionIdRef.current = nextSessionId;
+    replacedSessionIdRef.current = replacedSessionId;
+    confirmedLocalSessionRef.current = false;
+    sessionClaimPendingRef.current = true;
+  };
+
+  const finishDeviceSessionClaim = (nextSessionId: string) => {
+    localSessionIdRef.current = nextSessionId;
+    sessionClaimPendingRef.current = false;
+    setCurrentSessionId(nextSessionId);
+  };
+
+  const writeActiveSessionId = async (
+    uid: string,
+    accountKind: 'user' | 'worker',
+    sessionId: string,
+    email?: string | null,
+  ) => {
+    const collections = sessionCollectionsForLogin({
+      accountKind,
+      dualRole: isDualRoleAccount(email),
+    });
+    const [primary, secondary] = collections;
+    await setDoc(doc(db, primary, uid), { activeSessionId: sessionId }, { merge: true });
+    if (!secondary) return;
+    const secondaryRef = doc(db, secondary, uid);
+    const secondarySnap = await getDoc(secondaryRef);
+    if (secondarySnap.exists()) {
+      await setDoc(secondaryRef, { activeSessionId: sessionId }, { merge: true });
+    }
+  };
+
+  useEffect(() => {
     const userId = documentIdOrNull(currentUser?.id);
     if (!currentUser || !userId || !currentSessionId) return;
 
@@ -846,11 +894,23 @@ const AppInner: React.FC = () => {
     const unsubscribe = onSnapshot(userDocRef, (snapshot) => {
       if (snapshot.exists()) {
         const data = snapshot.data();
-        if (data.activeSessionId && data.activeSessionId !== currentSessionId) {
+        const remoteSessionId = typeof data.activeSessionId === 'string' ? data.activeSessionId : null;
+        const decision = evaluateDeviceSession({
+          localSessionId: localSessionIdRef.current,
+          remoteSessionId,
+          claimPending: sessionClaimPendingRef.current,
+          replacedSessionId: replacedSessionIdRef.current,
+          hasConfirmedLocalSession: confirmedLocalSessionRef.current,
+        });
+        if (decision === 'sign_out') {
           console.log('Session invalidated. Logged in from another device.');
           showAlert('Se ha iniciado sesión en otro dispositivo. Se cerrará la sesión actual.', 'Sesión Cerrada');
           handleLogout();
           return;
+        }
+        if (remoteSessionId && remoteSessionId === localSessionIdRef.current) {
+          confirmedLocalSessionRef.current = true;
+          replacedSessionIdRef.current = null;
         }
 
         // Sync profile data dynamically with local state and localStorage.
@@ -1076,14 +1136,16 @@ const AppInner: React.FC = () => {
           await setDoc(userDocRef, user);
         }
 
-        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
-        setCurrentSessionId(newSessionId);
+        const previousSessionId = typeof user.activeSessionId === 'string' ? user.activeSessionId : null;
+        const newSessionId = createDeviceSessionId();
+        beginDeviceSessionClaim(newSessionId, previousSessionId);
         user.activeSessionId = newSessionId;
         try {
-          await setDoc(doc(db, 'users', user.id), { activeSessionId: newSessionId }, { merge: true });
+          await writeActiveSessionId(user.id, 'user', newSessionId, user.email || formData.email);
         } catch (e) {
           console.error("Failed to update activeSessionId on login:", e);
         }
+        finishDeviceSessionClaim(newSessionId);
 
         setCurrentUser(user);
         const loginEmail = user.email || formData.email;
@@ -1153,14 +1215,16 @@ const AppInner: React.FC = () => {
             return `Your account application was declined. Reason: ${worker.declineReason || 'No reason provided.'}`;
         }
 
-        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
-        setCurrentSessionId(newSessionId);
+        const previousSessionId = typeof worker.activeSessionId === 'string' ? worker.activeSessionId : null;
+        const newSessionId = createDeviceSessionId();
+        beginDeviceSessionClaim(newSessionId, previousSessionId);
         worker.activeSessionId = newSessionId;
         try {
-          await setDoc(doc(db, 'workers', worker.id), { activeSessionId: newSessionId }, { merge: true });
+          await writeActiveSessionId(worker.id, 'worker', newSessionId, worker.email || formData.email);
         } catch (e) {
           console.error("Failed to update activeSessionId on login:", e);
         }
+        finishDeviceSessionClaim(newSessionId);
 
         setCurrentUser(worker);
         const workerSessionRole = sessionRoleForLogin({
@@ -1177,6 +1241,7 @@ const AppInner: React.FC = () => {
         return null;
       }
     } catch (err: unknown) {
+      sessionClaimPendingRef.current = false;
       return loginErrorKey(err);
     }
     return 'login failed';
@@ -1191,8 +1256,8 @@ const AppInner: React.FC = () => {
 
       if (type === 'user') {
         const signupCountry = resolveSignupCountry(formData.country);
-        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
-        setCurrentSessionId(newSessionId);
+        const newSessionId = createDeviceSessionId();
+        beginDeviceSessionClaim(newSessionId, null);
         const newUser: User = {
           id: uid,
           name: formData.name,
@@ -1213,6 +1278,7 @@ const AppInner: React.FC = () => {
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
         await setDoc(doc(db, 'users', uid), newUser);
+        finishDeviceSessionClaim(newSessionId);
         setUsers(prev => [...prev, newUser]);
         setCurrentUser(newUser);
         const signupRole = sessionRoleForLogin({
@@ -1230,8 +1296,8 @@ const AppInner: React.FC = () => {
         return null;
       } else if (type === 'worker') {
         const signupCountry = resolveSignupCountry(formData.country);
-        const newSessionId = `sess_${Date.now()}_${Math.random().toString(36).substring(2)}`;
-        setCurrentSessionId(newSessionId);
+        const newSessionId = createDeviceSessionId();
+        beginDeviceSessionClaim(newSessionId, null);
         const newWorker: Worker = {
           id: uid,
           name: formData.name,
@@ -1266,6 +1332,7 @@ const AppInner: React.FC = () => {
           credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
         await setDoc(doc(db, 'workers', uid), newWorker);
+        finishDeviceSessionClaim(newSessionId);
         setWorkers(prev => [...prev, newWorker]);
         
         addWorkerToSpreadsheet(newWorker).catch(error => {
@@ -1276,6 +1343,7 @@ const AppInner: React.FC = () => {
         return null;
       }
     } catch (err: any) {
+      sessionClaimPendingRef.current = false;
       return err.message || 'An error occurred during sign up.';
     }
     return 'An unexpected error occurred during sign up.';
@@ -1283,6 +1351,11 @@ const AppInner: React.FC = () => {
 
   const handleLogout = () => {
     signOut(auth).catch(console.error);
+    sessionClaimPendingRef.current = false;
+    localSessionIdRef.current = null;
+    replacedSessionIdRef.current = null;
+    confirmedLocalSessionRef.current = false;
+    setCurrentSessionId(null);
     setCurrentUser(null);
     setUserType(null);
     setAuthSelectedType(null);
