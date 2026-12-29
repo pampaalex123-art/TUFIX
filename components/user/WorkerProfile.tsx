@@ -1,23 +1,37 @@
-import React from 'react';
-import { User, Worker } from '../../types';
+import React, { useState } from 'react';
+import { JobRequest, Worker } from '../../types';
 import StarRating from '../common/StarRating';
-import AvailabilityCalendar from '../common/AvailabilityCalendar';
+import ClientAvailabilityPanel from './ClientAvailabilityPanel';
 import { formatCurrency } from '../../constants';
 import { asArray, safeRating } from '../../utils/profileSafe';
+import { toLocalDateString } from '../../utils/time';
+
+export type BookNowSelection = { date?: string; time?: string };
 
 interface WorkerProfileProps {
   worker: Worker;
   onBack: () => void;
   onContact: (worker: Worker) => void;
-  onBookNow: (worker: Worker) => void;
+  onBookNow: (worker: Worker, selection?: BookNowSelection) => void;
   t: (key: string, replacements?: Record<string, string | number>) => string;
+  allJobRequests?: JobRequest[];
+  previewBusyTimes?: Record<string, string[]>;
 }
 
-const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact, onBookNow, t }) => {
+const WorkerProfile: React.FC<WorkerProfileProps> = ({
+  worker,
+  onBack,
+  onContact,
+  onBookNow,
+  t,
+  allJobRequests = [],
+  previewBusyTimes,
+}) => {
   const jobTypes = asArray<string>(worker.jobTypes);
   const regions = asArray<string>(worker.regions);
   const reviews = asArray<Worker['reviews'][number]>(worker.reviews);
   const rating = safeRating(worker.rating);
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   return (
     <div className="container mx-auto max-w-6xl">
         <button onClick={onBack} className="flex items-center text-black hover:text-purple-600 font-semibold mb-6 transition-colors">
@@ -52,7 +66,7 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact
                  <span>{t('contact')}</span>
               </button>
               <button 
-                onClick={() => onBookNow(worker)}
+                onClick={() => onBookNow(worker, selectedDate ? { date: toLocalDateString(selectedDate) } : undefined)}
                 className="w-full md:w-auto bg-green-500 text-white font-bold py-3 px-6 rounded-lg hover:bg-green-600 transition duration-300">{t('book now')}</button>
             </div>
           </div>
@@ -67,9 +81,13 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact
             <div className="lg:col-span-1 space-y-8">
                 <div>
                     <h2 className="text-xl font-bold text-black mb-4">{t('availability')}</h2>
-                    <AvailabilityCalendar 
-                        availability={worker.availability || {}} 
-                        availabilityOverrides={worker.availabilityOverrides}
+                    <ClientAvailabilityPanel
+                        worker={worker}
+                        allJobRequests={allJobRequests}
+                        previewBusyTimes={previewBusyTimes}
+                        selectedDate={selectedDate}
+                        onSelectedDateChange={setSelectedDate}
+                        onSelectAvailableSlot={(date, time) => onBookNow(worker, { date: toLocalDateString(date), time })}
                         t={t}
                     />
                 </div>

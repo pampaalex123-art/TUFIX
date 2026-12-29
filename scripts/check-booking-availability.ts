@@ -15,7 +15,11 @@ import {
   shouldApplyAutofillAddress,
   usableSavedAddress,
 } from '../utils/bookingLocation';
-import { classifySlotsForDate } from '../utils/bookingSlots';
+import {
+  BUSY_LOOKUP_TIMEOUT_MS,
+  classifySlotsForDate,
+  decideSlotAfterBusyLookup,
+} from '../utils/bookingSlots';
 import {
   calendarDateFromYmd,
   generateSlotsForDate,
@@ -227,6 +231,61 @@ async function checkBusySlotEndpoint() {
   assert(!serialized.includes('Private job'), 'endpoint does not leak job details');
 }
 
+function checkBusyLookupFallback() {
+  assert(BUSY_LOOKUP_TIMEOUT_MS > 0 && BUSY_LOOKUP_TIMEOUT_MS <= 8000, 'busy lookup uses a short timeout');
+  assert(
+    decideSlotAfterBusyLookup({
+      selectedTime: '10:00',
+      lookupFailed: false,
+      lookupBusyTimes: ['10:00'],
+      lookupSlotFree: false,
+      knownBusyTimes: [],
+    }) === 'refuse',
+    'a successful lookup that reports a taken slot still refuses the booking',
+  );
+  assert(
+    decideSlotAfterBusyLookup({
+      selectedTime: '13:00',
+      lookupFailed: true,
+      knownBusyTimes: ['10:00'],
+    }) === 'allow',
+    'a failed lookup does not block a slot the client does not already know is busy',
+  );
+  assert(
+    decideSlotAfterBusyLookup({
+      selectedTime: '10:00',
+      lookupFailed: true,
+      knownBusyTimes: ['10:00'],
+    }) === 'refuse',
+    'a failed lookup still refuses a slot already known to be busy',
+  );
+
+  const booking = source('components/user/BookingScreen.tsx');
+  assert(booking.includes('decideSlotAfterBusyLookup'), 'booking submit uses the busy lookup decision helper');
+  assert(booking.includes('setRemoteBusyTimes([])'), 'booking clears stale busy times when the date changes');
+  assert(!booking.includes("showAlert(t('busy times unavailable'))"), 'a failed busy lookup no longer hard-blocks submit');
+  assert(source('utils/bookingSlots.ts').includes('AbortController'), 'busy lookup aborts after the timeout');
+  assert(source('utils/bookingSlots.ts').includes('BUSY_LOOKUP_TIMEOUT_MS'), 'busy lookup timeout is defined');
+}
+
+function checkProfileAvailability() {
+  const profile = source('components/user/WorkerProfile.tsx');
+  const panel = source('components/user/ClientAvailabilityPanel.tsx');
+  const calendar = source('components/common/AvailabilityCalendar.tsx');
+  assert(profile.includes("t('availability')"), 'public worker profile still has the Disponibilidad heading');
+  assert(profile.includes('ClientAvailabilityPanel'), 'public profile availability uses the client slot panel');
+  assert(!profile.includes('AvailabilityCalendar'), 'public profile no longer uses the old available-block calendar');
+  assert(panel.includes('classifySlotsForDate'), 'profile slots use the same classification as booking');
+  assert(panel.includes('fetchWorkerBusyTimes'), 'profile slots use the same busy-times source');
+  assert(panel.includes('marketDateString'), 'profile calendar uses the Bolivia market date');
+  assert(panel.includes('onSelectAvailableSlot'), 'choosing an available profile hour starts booking');
+  assert(profile.includes('selectedDate ? { date: toLocalDateString(selectedDate) }'), 'Book Now keeps the selected profile date');
+  assert(source('App.tsx').includes('initialDate={view.date}'), 'booking screen receives the profile date');
+  assert(source('App.tsx').includes('initialTime={view.time}'), 'booking screen receives the chosen profile hour');
+  assert(calendar.includes('DailyScheduleView'), 'the original AvailabilityCalendar schedule view is unchanged');
+  assert(source('components/user/BookingScreen.tsx').includes('BookingSlotGrid'), 'booking screen still shows busy and available slots');
+}
+
 function checkProjectConstraints() {
   const apiFiles = walkApi(path.join(root, 'api'));
   assert(apiFiles.length === 12, `expected 12 serverless functions, found ${apiFiles.length}`);
@@ -245,6 +304,8 @@ async function main() {
   checkBusySlots();
   checkLocationFallback();
   await checkBusySlotEndpoint();
+  checkBusyLookupFallback();
+  checkProfileAvailability();
   checkProjectConstraints();
   console.log('check-booking-availability: ok');
 }
