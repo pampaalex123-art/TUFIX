@@ -37,7 +37,8 @@ import { nextDisputeFundState } from './lib/payments/disputeFunds';
 import type { NotificationTemplateId } from './utils/notificationTemplates';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, arrayUnion } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, getDocs, collection, arrayUnion, query, limit, writeBatch } from 'firebase/firestore';
+import { sendPasswordResetEmail } from 'firebase/auth';
 import { documentIdOrNull, filtersForSession, incomingCallQuery, withDocumentId } from './utils/firestoreSafe';
 import { normalizeUser, normalizeWorker } from './utils/profileSafe';
 import {
@@ -72,6 +73,20 @@ import { ToastProvider, useToast } from './components/common/Toast';
 import { DialogProvider, useDialog } from './components/common/Dialog';
 import { calculateInvoiceTotals } from './utils/platformFee';
 import { loginErrorKey } from './utils/authErrors';
+import {
+  approximateJobArea,
+  jobLocationDoc,
+  paymentReleasesExactAddress,
+  publicProfileToUser,
+  publicProfileToWorker,
+  jobStillHasLegacyAddress,
+  sanitizeJobForViewer,
+  stripSecretFields,
+  toJobClientSnapshot,
+  toPublicProfile,
+} from './utils/privacy';
+import { patchPrivateProfile, writePrivateProfile, writePublicProfile } from './utils/profileWrites';
+import AdminViewAsScreen from './components/admin/AdminViewAsScreen';
 
 const DUMMY_USERS: User[] = [];
 
@@ -114,7 +129,8 @@ type View =
   | { screen: 'NOTIFICATIONS' }
   | { screen: 'ADMIN_WORKER_VERIFICATION'; worker: Worker }
   | { screen: 'CONFIRMATION' }
-  | { screen: 'ROLE_SELECTOR'; user: User | Worker };
+  | { screen: 'ROLE_SELECTOR'; user: User | Worker }
+  | { screen: 'ADMIN_VIEW_AS'; targetId: string; targetRole: 'user' | 'worker' };
 
 // Audio Synthesizer variables for VoIP calling
 let ringtoneInterval: any = null;
@@ -749,17 +765,102 @@ const AppInner: React.FC = () => {
   }, [view.screen, currentUser, userType]);
   
   const sessionFilters = filtersForSession(userType, currentUser?.id);
-  const [workerRecords, setWorkers] = useFirestoreCollection<Worker>('workers', []);
-  const workers = useMemo(() => (workerRecords || []).map(normalizeWorker), [workerRecords]);
-  const [jobRequests, setJobRequests] = useFirestoreCollection<JobRequest>(
+  const isAdminSession = userType === 'admin';
+  const [legacyDirectoryReadable, setLegacyDirectoryReadable] = useState(true);
+  const [publicProfileRecords, setPublicProfileRecords] = useFirestoreCollection<Record<string, unknown> & { id: string }>(
+    'publicProfiles',
+    [],
+    undefined,
+    undefined,
+    'single',
+    { persistWrites: false },
+  );
+  const [publicWorkerProfileRecords, setPublicWorkerProfileRecords] = useFirestoreCollection<Record<string, unknown> & { id: string }>(
+    'publicWorkerProfiles',
+    [],
+    undefined,
+    undefined,
+    'single',
+    { persistWrites: false },
+  );
+  const [workerRecords, setWorkers] = useFirestoreCollection<Worker>(
+    'workers',
+    [],
+    undefined,
+    undefined,
+    'single',
+    { enabled: isAdminSession || legacyDirectoryReadable, persistWrites: false, onPermissionDenied: () => setLegacyDirectoryReadable(false) },
+  );
+  const workers = useMemo(() => {
+    const privateWorkers = (workerRecords || []).map(normalizeWorker);
+    if (isAdminSession) return privateWorkers;
+    const fromPublic = (publicWorkerProfileRecords || [])
+      .map((profile) => normalizeWorker(publicProfileToWorker(profile)));
+    if (fromPublic.length === 0) return privateWorkers;
+    const merged = new Map<string, Worker>();
+    privateWorkers.forEach((worker) => merged.set(worker.id, normalizeWorker(publicProfileToWorker(toPublicProfile(worker as unknown as Record<string, unknown>, 'worker')))));
+    fromPublic.forEach((worker) => merged.set(worker.id, worker));
+    const own = privateWorkers.find((worker) => worker.id === currentUser?.id);
+    if (own) merged.set(own.id, own);
+    return Array.from(merged.values());
+  }, [workerRecords, publicWorkerProfileRecords, isAdminSession, currentUser?.id]);
+  const [jobRequestRecords, setJobRequests] = useFirestoreCollection<JobRequest>(
     'jobRequests',
     DUMMY_JOB_REQUESTS,
     sessionFilters.jobRequests.field,
     sessionFilters.jobRequests.value,
     sessionFilters.jobRequests.queryType,
+    { persistWrites: false },
   );
-  const [userRecords, setUsers] = useFirestoreCollection<User>('users', DUMMY_USERS);
-  const users = useMemo(() => (userRecords || []).map(normalizeUser), [userRecords]);
+  const [invoices, setInvoices] = useFirestoreCollection<Invoice>(
+    'invoices',
+    [],
+    sessionFilters.invoices.field,
+    sessionFilters.invoices.value,
+    sessionFilters.invoices.queryType,
+  );
+  const jobRequests = useMemo(() => {
+    const viewer = isAdminSession ? 'admin' : userType === 'worker' ? 'worker' : 'client';
+    return (jobRequestRecords || []).map((job) => {
+      const invoice = invoices.find((item) => item.jobId === job.id || item.id === job.invoiceId);
+      const revealLegacyAddress = viewer === 'worker'
+        && paymentReleasesExactAddress(invoice?.status)
+        && jobStillHasLegacyAddress(job);
+      return sanitizeJobForViewer(job, viewer, { revealLegacyAddress });
+    });
+  }, [jobRequestRecords, invoices, isAdminSession, userType]);
+  const [userRecords, setUsers] = useFirestoreCollection<User>(
+    'users',
+    DUMMY_USERS,
+    undefined,
+    undefined,
+    'single',
+    { enabled: isAdminSession || legacyDirectoryReadable, persistWrites: false, onPermissionDenied: () => setLegacyDirectoryReadable(false) },
+  );
+  const users = useMemo(() => {
+    const privateUsers = (userRecords || []).map(normalizeUser);
+    if (isAdminSession) return privateUsers;
+    const fromPublic = (publicProfileRecords || [])
+      .map((profile) => normalizeUser(publicProfileToUser(profile)));
+    if (fromPublic.length === 0) return privateUsers;
+    const merged = new Map<string, User>();
+    privateUsers.forEach((user) => merged.set(user.id, normalizeUser(publicProfileToUser(toPublicProfile(user as unknown as Record<string, unknown>, 'user')))));
+    fromPublic.forEach((user) => merged.set(user.id, user));
+    const own = privateUsers.find((user) => user.id === currentUser?.id);
+    if (own) merged.set(own.id, own);
+    return Array.from(merged.values());
+  }, [userRecords, publicProfileRecords, isAdminSession, currentUser?.id]);
+  const [exactJobLocations, setExactJobLocations] = useState<Record<string, { location: string; coordinates?: { lat: number; lng: number } }>>({});
+
+  useEffect(() => {
+    setLegacyDirectoryReadable(true);
+    if (!authIdentity || isAdminSession) return;
+    let cancelled = false;
+    getDocs(query(collection(db, 'workers'), limit(1)))
+      .then(() => { if (!cancelled) setLegacyDirectoryReadable(true); })
+      .catch(() => { if (!cancelled) setLegacyDirectoryReadable(false); });
+    return () => { cancelled = true; };
+  }, [authIdentity?.uid, isAdminSession]);
   const [notifications, setNotifications] = useFirestoreCollection<AppNotification>(
     'notifications',
     DUMMY_NOTIFICATIONS,
@@ -775,13 +876,6 @@ const AppInner: React.FC = () => {
     sessionFilters.messages.value,
     sessionFilters.messages.queryType,
   );
-  const [invoices, setInvoices] = useFirestoreCollection<Invoice>(
-    'invoices',
-    [],
-    sessionFilters.invoices.field,
-    sessionFilters.invoices.value,
-    sessionFilters.invoices.queryType,
-  );
   const [transactions, setTransactions] = useFirestoreCollection<Transaction>(
     'transactions',
     [],
@@ -796,6 +890,44 @@ const AppInner: React.FC = () => {
     sessionFilters.disputes.value,
     sessionFilters.disputes.queryType,
   );
+
+  useEffect(() => {
+    if (!currentUser?.id || !jobRequests.length) {
+      setExactJobLocations({});
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const next: Record<string, { location: string; coordinates?: { lat: number; lng: number } }> = {};
+      for (const job of jobRequests) {
+        const invoice = invoices.find((item) => item.jobId === job.id || item.id === job.invoiceId);
+        const canReadExact = isAdminSession
+          || userType === 'user'
+          || paymentReleasesExactAddress(invoice?.status);
+        if (!canReadExact) continue;
+        try {
+          const snap = await getDoc(doc(db, 'jobLocations', job.id));
+          if (snap.exists()) {
+            const data = snap.data();
+            next[job.id] = {
+              location: typeof data.location === 'string' ? data.location : '',
+              coordinates: data.coordinates && typeof data.coordinates.lat === 'number' ? data.coordinates : undefined,
+            };
+          }
+        } catch {
+          // jobLocations is denied until the new rules are published, or until payment is verified.
+        }
+      }
+      if (!cancelled) setExactJobLocations(next);
+    })();
+    return () => { cancelled = true; };
+  }, [currentUser?.id, jobRequests, invoices, isAdminSession, userType]);
+
+  const visibleJobs = useMemo(() => (jobRequests || []).map((job) => {
+    const exact = exactJobLocations[job.id];
+    if (!exact?.location) return job;
+    return { ...job, location: exact.location, coordinates: exact.coordinates };
+  }), [jobRequests, exactJobLocations]);
   const defaultTermsContent = 'Welcome to TUFIX!\n\nThese are the default terms and services. An administrator can edit this content from the Admin Dashboard.\n\n1. Introduction\nBy using our application, you agree to be bound by these Terms of Service. Please read them carefully.\n\n2. Services\nOur platform connects users seeking services with independent professional service providers. We are not a party to the service agreements between users and providers.\n\n3. User Accounts\nTo access most features, you must register for an account. You agree to provide accurate, current, and complete information during registration.\n\n4. Payments\nPayments for services are processed through our platform. We hold the funds in escrow until the client approves the payout after job completion. We charge a 10% platform fee on all transactions.\n\n5. Disputes\nIn case of a disagreement between a user and a provider, either party can raise a dispute. Our administrators will mediate and provide a final resolution.\n\n6. Limitation of Liability\nTUFIX is not liable for any damages arising from the services provided by the workers or the actions of the users. We are a platform to connect people.\n\n7. Changes to Terms\nWe may modify these terms at any time. We will notify you of any changes by posting the new Terms of Service on this page.';
   const [termsContent, setTermsContent] = useState(defaultTermsContent);
   useEffect(() => {
@@ -812,22 +944,6 @@ const AppInner: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
   const [homeResetKey, setHomeResetKey] = useState(0);
   const [authSelectedType, setAuthSelectedType] = useState<UserType | null>(null);
-
-  const updateCredentialsHistory = (oldUser: any, newUser: any) => {
-    const history = newUser.credentialsHistory || oldUser.credentialsHistory || [];
-    const hasEmailChanged = oldUser.email !== newUser.email;
-    const hasPasswordChanged = oldUser.password !== newUser.password;
-
-    if (hasEmailChanged || hasPasswordChanged || history.length === 0) {
-      const entry = {
-        email: newUser.email,
-        password: newUser.password,
-        updatedAt: new Date().toISOString()
-      };
-      return [...history, entry];
-    }
-    return history;
-  };
 
   const sendNotification = async (payload: {
     template: NotificationTemplateId;
@@ -922,7 +1038,7 @@ const AppInner: React.FC = () => {
 
         // Sync profile data dynamically with local state and localStorage.
         // snapshot.id wins when the stored document body has no id.
-        const rawUser = withDocumentId(data, snapshot.id) as (User | Worker) | null;
+        const rawUser = withDocumentId(stripSecretFields(data as Record<string, unknown>), snapshot.id) as unknown as (User | Worker) | null;
         if (!rawUser) return;
         const updatedUser = userType === 'worker' ? normalizeWorker(rawUser as Worker) : normalizeUser(rawUser as User);
         // The dual-role profile document stays userType 'admin'. That field
@@ -945,7 +1061,24 @@ const AppInner: React.FC = () => {
   }, [currentUser?.id, currentSessionId, userType]);
 
   const adminUser = users.find(u => u.userType === 'admin' || u.email === 'alejandro.finochietti@yahoo.com.ar');
-  const currentAdminId = (currentUser?.email === 'alejandro.finochietti@yahoo.com.ar' || currentUser?.userType === 'admin' ? currentUser.id : null) || adminUser?.id || ADMIN_ID;
+  const currentAdminId = (currentUser?.email === 'alejandro.finochietti@yahoo.com.ar' || currentUser?.userType === 'admin' ? currentUser.id : null) || supportAdminId || adminUser?.id || ADMIN_ID;
+
+  useEffect(() => {
+    const routingRef = doc(db, 'systemConfig', 'supportRouting');
+    const unsubscribe = onSnapshot(routingRef, (snapshot) => {
+      const adminUid = snapshot.data()?.adminUid;
+      if (typeof adminUid === 'string' && adminUid) setSupportAdminId(adminUid);
+    }, () => {});
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (userType !== 'admin' || !currentUser?.id) return;
+    setSupportAdminId(currentUser.id);
+    setDoc(doc(db, 'systemConfig', 'supportRouting'), { adminUid: currentUser.id }, { merge: true }).catch((error) => {
+      console.warn('Could not publish the support admin id.', error);
+    });
+  }, [userType, currentUser?.id]);
 
   const unreadNotificationsCount = currentUser 
     ? (notifications || []).filter(n => n.userId === currentUser.id && !n.isRead).length 
@@ -1050,6 +1183,7 @@ const AppInner: React.FC = () => {
       sessionRole: userType,
       screen: view.screen,
       profileUserType: currentUser?.userType ?? null,
+      verificationStatus: (currentUser as Worker | null)?.verificationStatus ?? null,
     });
     if (!next || next === view.screen) return;
     if (next === 'ROLE_SELECTOR') {
@@ -1059,6 +1193,7 @@ const AppInner: React.FC = () => {
     if (next === 'AUTH') setView({ screen: 'AUTH' });
     else if (next === 'USER_DASHBOARD') setView({ screen: 'USER_DASHBOARD' });
     else if (next === 'WORKER_DASHBOARD') setView({ screen: 'WORKER_DASHBOARD' });
+    else if (next === 'VERIFICATION_PENDING') setView({ screen: 'VERIFICATION_PENDING' });
     else setView({ screen: 'ADMIN_DASHBOARD' });
   }, [currentUser, userType]);
   
@@ -1155,9 +1290,9 @@ const AppInner: React.FC = () => {
         }
 
         const sourceDoc = decision.action === 'use_other_for_dual_role' ? workerDoc : userDoc;
-        const loaded = withDocumentId(sourceDoc.data() as User, sourceDoc.id);
+        const loaded = withDocumentId(stripSecretFields(sourceDoc.data() as Record<string, unknown>), sourceDoc.id) as unknown as User | null;
         if (!loaded) throw new Error('User profile is missing an id');
-        const user = loaded;
+        const user = normalizeUser(loaded);
 
         const previousSessionId = typeof user.activeSessionId === 'string' ? user.activeSessionId : null;
         const newSessionId = createDeviceSessionId();
@@ -1208,9 +1343,9 @@ const AppInner: React.FC = () => {
         }
 
         const sourceDoc = decision.action === 'use_other_for_dual_role' ? userDoc : workerDoc;
-        const loaded = withDocumentId(sourceDoc.data() as Worker, sourceDoc.id);
+        const loaded = withDocumentId(stripSecretFields(sourceDoc.data() as Record<string, unknown>), sourceDoc.id) as unknown as Worker | null;
         if (!loaded) throw new Error('Worker profile is missing an id');
-        const worker = loaded;
+        const worker = normalizeWorker(loaded);
 
         // Dual-role accounts skip the pending/declined gate so the role picker
         // still opens. Regular workers keep the existing verification checks.
@@ -1273,7 +1408,6 @@ const AppInner: React.FC = () => {
           id: uid,
           name: formData.name,
           email: formData.email,
-          password: formData.password,
           location: '',
           avatarUrl: `https://picsum.photos/seed/${formData.email}/200`,
           signupDate: new Date().toISOString(),
@@ -1286,9 +1420,8 @@ const AppInner: React.FC = () => {
           country: signupCountry,
           userType: 'user',
           activeSessionId: newSessionId,
-          credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
-        await setDoc(doc(db, 'users', uid), newUser);
+        await writePrivateProfile('users', uid, newUser as unknown as Record<string, unknown>, { create: true });
         finishDeviceSessionClaim(newSessionId);
         setUsers(prev => [...prev, newUser]);
         setCurrentUser(newUser);
@@ -1313,7 +1446,6 @@ const AppInner: React.FC = () => {
           id: uid,
           name: formData.name,
           email: formData.email,
-          password: formData.password,
           service: ServiceCategory.HANDYMAN,
           jobTypes: ['General Repairs'],
           location: '',
@@ -1340,11 +1472,12 @@ const AppInner: React.FC = () => {
           country: signupCountry,
           userType: 'worker',
           activeSessionId: newSessionId,
-          credentialsHistory: [{ email: formData.email, password: formData.password, updatedAt: new Date().toISOString() }]
         };
-        await setDoc(doc(db, 'workers', uid), newWorker);
+        await writePrivateProfile('workers', uid, newWorker as unknown as Record<string, unknown>, { create: true });
         finishDeviceSessionClaim(newSessionId);
         setWorkers(prev => [...prev, newWorker]);
+        setCurrentUser(newWorker);
+        setUserType('worker');
         
         addWorkerToSpreadsheet(newWorker).catch(error => {
           console.error("Failed to add worker to spreadsheet:", error);
@@ -1391,16 +1524,19 @@ const AppInner: React.FC = () => {
   };
 
   const handleVerificationSubmit = (workerId: string, idPhotoUrl: string, selfiePhotoUrl: string) => {
-    let workerName = '';
     setWorkers(prev => prev.map(w => {
       if (w.id === workerId) {
-        workerName = w.name;
         return { ...w, idPhotoUrl, selfiePhotoUrl };
       }
       return w;
     }));
-    void sendNotification({ template: 'worker_verification_submitted', recipientId: currentAdminId, entityId: workerId });
-    setView({ screen: 'VERIFICATION_PENDING' });
+    void patchPrivateProfile('workers', workerId, { idPhotoUrl, selfiePhotoUrl }).then(() => {
+      void sendNotification({ template: 'worker_verification_submitted', recipientId: currentAdminId, entityId: workerId });
+      setView({ screen: 'VERIFICATION_PENDING' });
+    }).catch((error) => {
+      console.error('Failed to save verification photos:', error);
+      showToast(t('verification photos save failed'), 'error');
+    });
   };
 
   const handleApproveWorker = (workerId: string) => {
@@ -1424,17 +1560,23 @@ const AppInner: React.FC = () => {
         });
         return newWorkers;
     });
-
-    void sendNotification({ template: 'worker_approved', recipientId: workerId, entityId: workerId });
-    
-    if (approvedWorkerForSpreadsheet) {
-        showToast(t('account has been approved', {name: approvedWorkerForSpreadsheet.name}), 'success');
-        updateSpreadsheetVerificationStatus(approvedWorkerForSpreadsheet).catch(error => {
-            console.error("Failed to update spreadsheet for approved worker:", error);
-        });
-    }
-
-    setView({ screen: 'ADMIN_DASHBOARD' });
+    void patchPrivateProfile('workers', workerId, {
+      verificationStatus: 'approved',
+      approvalDate: approvalTimestamp,
+      adminApproverId: adminId,
+    }).then(() => {
+      void sendNotification({ template: 'worker_approved', recipientId: workerId, entityId: workerId });
+      if (approvedWorkerForSpreadsheet) {
+          showToast(t('account has been approved', {name: approvedWorkerForSpreadsheet.name}), 'success');
+          updateSpreadsheetVerificationStatus(approvedWorkerForSpreadsheet).catch(error => {
+              console.error("Failed to update spreadsheet for approved worker:", error);
+          });
+      }
+      setView({ screen: 'ADMIN_DASHBOARD' });
+    }).catch((error) => {
+      console.error('Failed to approve worker:', error);
+      showToast(t('worker approval save failed'), 'error');
+    });
   };
 
   const handleDeclineWorker = (workerId: string, reason: string) => {
@@ -1459,17 +1601,24 @@ const AppInner: React.FC = () => {
         });
         return newWorkers;
     });
-
-    void sendNotification({ template: 'worker_declined', recipientId: workerId, entityId: workerId, detail: reason });
-    
-    if (declinedWorkerForSpreadsheet) {
-        showToast(t('account has been declined', {name: declinedWorkerForSpreadsheet.name}), 'warning');
-        updateSpreadsheetVerificationStatus(declinedWorkerForSpreadsheet).catch(error => {
-            console.error("Failed to update spreadsheet for declined worker:", error);
-        });
-    }
-
-    setView({ screen: 'ADMIN_DASHBOARD' });
+    void patchPrivateProfile('workers', workerId, {
+      verificationStatus: 'declined',
+      declineReason: reason,
+      approvalDate: decisionTimestamp,
+      adminApproverId: adminId,
+    }).then(() => {
+      void sendNotification({ template: 'worker_declined', recipientId: workerId, entityId: workerId, detail: reason });
+      if (declinedWorkerForSpreadsheet) {
+          showToast(t('account has been declined', {name: declinedWorkerForSpreadsheet.name}), 'warning');
+          updateSpreadsheetVerificationStatus(declinedWorkerForSpreadsheet).catch(error => {
+              console.error("Failed to update spreadsheet for declined worker:", error);
+          });
+      }
+      setView({ screen: 'ADMIN_DASHBOARD' });
+    }).catch((error) => {
+      console.error('Failed to decline worker:', error);
+      showToast(t('worker decline save failed'), 'error');
+    });
   };
 
 
@@ -1490,14 +1639,14 @@ const AppInner: React.FC = () => {
       showToast(t('booking request failed'), 'error');
       return;
     }
+    const clientSnapshot = toJobClientSnapshot(currentUser as User);
     const newJob: JobRequest = {
       id: `job-${Date.now()}`,
-      user: currentUser as User,
+      user: clientSnapshot as User,
       workerId: details.worker.id,
       service: details.worker.service,
       description: details.description,
-      location: details.location,
-      coordinates: details.coordinates,
+      location: approximateJobArea(details.location),
       date: details.date,
       time: details.time,
       status: 'pending',
@@ -1505,7 +1654,33 @@ const AppInner: React.FC = () => {
     };
     setJobRequests(prev => [newJob, ...prev]);
     try {
-      await setDoc(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify(newJob)));
+      const locationDoc = jobLocationDoc({
+        jobId: newJob.id,
+        clientId: clientSnapshot.id,
+        workerId: details.worker.id,
+        location: details.location,
+        coordinates: details.coordinates,
+      });
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify(newJob)));
+        batch.set(doc(db, 'jobLocations', newJob.id), locationDoc);
+        await batch.commit();
+      } catch (locationError) {
+        // Current published rules have no jobLocations collection. Keep the address
+        // on the job so the booking is not saved without it. After prelock rules,
+        // the atomic write above stores the exact address separately.
+        console.warn('Atomic job location write failed; saving the address on the job for the current rules.', locationError);
+        await setDoc(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify({
+          ...newJob,
+          location: details.location,
+          coordinates: details.coordinates,
+        })));
+      }
+      setExactJobLocations(prev => ({
+        ...prev,
+        [newJob.id]: { location: details.location, coordinates: details.coordinates },
+      }));
       void sendNotification({ template: 'new_job', recipientId: details.worker.id, jobId: newJob.id });
       setView({ screen: 'MY_JOBS' });
       showToast(t('booking request submitted successfully'), 'success');
@@ -1555,6 +1730,7 @@ const AppInner: React.FC = () => {
               rating: (updatedWorker as Worker).rating,
               reviews: (updatedWorker as Worker).reviews
             });
+            await writePublicProfile(job.workerId, updatedWorker as unknown as Record<string, unknown>, 'worker');
           }
         } catch (err) {
           console.error('Failed to save user review to Firestore:', err);
@@ -1594,6 +1770,7 @@ const AppInner: React.FC = () => {
               rating: (updatedUser as User).rating,
               reviews: (updatedUser as User).reviews
             });
+            await writePublicProfile(job.user.id, updatedUser as unknown as Record<string, unknown>, 'user');
           }
         } catch (err) {
           console.error('Failed to save worker review to Firestore:', err);
@@ -1609,10 +1786,14 @@ const AppInner: React.FC = () => {
     setJobRequests(prev => prev.map(j => 
       j.id === jobId ? { ...j, status: 'cancelled', cancellationReason: reason } : j
     ));
-
-    // Notify the other party
-    const recipientId = userType === 'user' ? job.workerId : job.user.id;
-    void sendNotification({ template: 'job_cancelled', recipientId, jobId: job.id });
+    void updateDoc(doc(db, 'jobRequests', jobId), { status: 'cancelled', cancellationReason: reason }).then(() => {
+      const recipientId = userType === 'user' ? job.workerId : job.user.id;
+      void sendNotification({ template: 'job_cancelled', recipientId, jobId: job.id });
+    }).catch((error) => {
+      console.error('Failed to cancel job:', error);
+      setJobRequests(prev => prev.map(j => j.id === jobId ? job : j));
+      showToast(t('job cancel save failed'), 'error');
+    });
   };
   
   const handleUpdateJobStatus = async (jobId: string, status: JobRequest['status']) => {
@@ -1742,17 +1923,14 @@ const AppInner: React.FC = () => {
         showToast(`No se pudo actualizar el email en Auth: ${err.message}`, 'error');
       }
     }
-    const oldWorker = workers.find(w => w.id === updatedWorker.id) || currentUser;
-    const history = updateCredentialsHistory(oldWorker || {}, updatedWorker);
-    updatedWorker.credentialsHistory = history;
-
-    setWorkers(prev => prev.map(w => w.id === updatedWorker.id ? updatedWorker : w));
+    const safeWorker = normalizeWorker(updatedWorker);
+    setWorkers(prev => prev.map(w => w.id === safeWorker.id ? safeWorker : w));
     try {
-      await setDoc(doc(db, 'workers', updatedWorker.id), updatedWorker);
+      await writePrivateProfile('workers', safeWorker.id, safeWorker as unknown as Record<string, unknown>);
     } catch (err: any) {
       console.error('Failed to save worker profile to Firestore:', err);
     }
-    setCurrentUser(updatedWorker);
+    setCurrentUser(safeWorker);
     setView({ screen: 'WORKER_DASHBOARD' });
     showToast(t('profile updated successfully'), 'success');
   };
@@ -1767,17 +1945,14 @@ const AppInner: React.FC = () => {
         showToast(`No se pudo actualizar el email en Auth: ${err.message}`, 'error');
       }
     }
-    const oldUser = users.find(u => u.id === updatedUser.id) || currentUser;
-    const history = updateCredentialsHistory(oldUser || {}, updatedUser);
-    updatedUser.credentialsHistory = history;
-
-    setUsers(prev => prev.map(u => u.id === updatedUser.id ? updatedUser : u));
+    const safeUser = normalizeUser(updatedUser);
+    setUsers(prev => prev.map(u => u.id === safeUser.id ? safeUser : u));
     try {
-      await setDoc(doc(db, 'users', updatedUser.id), updatedUser);
+      await writePrivateProfile('users', safeUser.id, safeUser as unknown as Record<string, unknown>);
     } catch (err: any) {
       console.error('Failed to save user profile to Firestore:', err);
     }
-    setCurrentUser(updatedUser);
+    setCurrentUser(safeUser);
     setView({ screen: 'USER_DASHBOARD' });
     showToast(t('profile updated successfully'), 'success');
   };
@@ -1979,11 +2154,24 @@ const AppInner: React.FC = () => {
 
   const handleUpdateJobLocation = async (jobId: string, location: string, coordinates: Coordinates) => {
     setJobRequests(prev => prev.map(j => j.id === jobId ? { ...j, location, coordinates } : j));
+    setExactJobLocations(prev => ({ ...prev, [jobId]: { location, coordinates } }));
     try {
-      const jobRef = doc(db, 'jobRequests', jobId);
-      await updateDoc(jobRef, { location, coordinates });
+      const job = jobRequests.find(j => j.id === jobId);
+      await setDoc(doc(db, 'jobLocations', jobId), jobLocationDoc({
+        jobId,
+        clientId: job?.user.id || currentUser?.id || '',
+        workerId: job?.workerId || '',
+        location,
+        coordinates,
+      }), { merge: true });
+      await updateDoc(doc(db, 'jobRequests', jobId), { location: approximateJobArea(location) });
     } catch (error) {
-      console.error("Failed to update job location", error);
+      try {
+        await updateDoc(doc(db, 'jobRequests', jobId), { location, coordinates });
+      } catch (fallbackError) {
+        console.error("Failed to update job location", fallbackError || error);
+        showToast(t('job location save failed'), 'error');
+      }
     }
   };
 
@@ -2174,6 +2362,67 @@ const AppInner: React.FC = () => {
     }
   };
 
+  const openAdminViewAs = async (targetId: string, targetRole: 'user' | 'worker') => {
+    if (userType !== 'admin' || !currentUser?.id) return;
+    try {
+      await setDoc(doc(db, 'adminAuditLogs', `viewas-${Date.now()}`), {
+        adminId: currentUser.id,
+        action: 'view_as_user',
+        targetUserId: targetId,
+        targetRole,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.warn('View-as audit log was not saved. The read-only view still opens.', error);
+    }
+    setView({ screen: 'ADMIN_VIEW_AS', targetId, targetRole });
+  };
+
+  const handleAdminPasswordReset = async (email: string | undefined) => {
+    if (userType !== 'admin' || !email) {
+      showToast(t('password reset email failed'), 'error');
+      return;
+    }
+    try {
+      await sendPasswordResetEmail(auth, email);
+      showToast(t('admin password reset sent'), 'success');
+    } catch (error) {
+      console.error('Admin password reset failed:', error);
+      showToast(t('password reset email failed'), 'error');
+    }
+  };
+
+  const handleBackfillPublicProfiles = async () => {
+    if (userType !== 'admin') return;
+    let written = 0;
+    let failed = 0;
+    for (const user of users) {
+      if (!user.id) { failed += 1; continue; }
+      try {
+        await writePublicProfile(user.id, user as unknown as Record<string, unknown>, 'user', { required: true });
+        written += 1;
+      } catch (error) {
+        failed += 1;
+        console.error('Public client profile backfill failed for one record:', error);
+      }
+    }
+    for (const worker of workers) {
+      if (!worker.id) { failed += 1; continue; }
+      try {
+        await writePublicProfile(worker.id, worker as unknown as Record<string, unknown>, 'worker', { required: true });
+        written += 1;
+      } catch (error) {
+        failed += 1;
+        console.error('Public worker profile backfill failed for one record:', error);
+      }
+    }
+    if (failed > 0) {
+      showToast(t('public profile backfill partial', { count: written, failed }), 'error');
+      return;
+    }
+    showToast(t('public profile backfill done', { count: written }), 'success');
+  };
+
   const handleSaveTerms = async (newContent: string) => {
     setTermsContent(newContent);
     try {
@@ -2219,6 +2468,7 @@ const AppInner: React.FC = () => {
           console.warn('User not found in Auth/Firestore during delete, cleaning up UI/Firestore locally');
           try {
             await deleteDoc(doc(db, 'users', userToDelete.id));
+            await deleteDoc(doc(db, 'publicProfiles', userToDelete.id));
           } catch (e) {
             console.error('Failed client-side delete doc fallback:', e);
           }
@@ -2269,6 +2519,7 @@ const AppInner: React.FC = () => {
           console.warn('Worker not found in Auth/Firestore during delete, cleaning up UI/Firestore locally');
           try {
             await deleteDoc(doc(db, 'workers', workerToDelete.id));
+            await deleteDoc(doc(db, 'publicWorkerProfiles', workerToDelete.id));
           } catch (e) {
             console.error('Failed client-side delete doc fallback:', e);
           }
@@ -2290,18 +2541,7 @@ const AppInner: React.FC = () => {
   };
 
   const handleClearAllData = async () => {
-    // Keep the current admin user if they are in the users or workers list
-    const adminInUsers = users.find(u => u.id === currentUser?.id);
-    const adminInWorkers = workers.find(w => w.id === currentUser?.id);
-    
-    setUsers(adminInUsers ? [adminInUsers] : []);
-    setWorkers(adminInWorkers ? [adminInWorkers] : []);
-    setJobRequests([]);
-    setNotifications([]);
-    setMessages([]);
-    setInvoices([]);
-    setTransactions([]);
-    setDisputes([]);
+    showAlert(t('clear all data disabled'));
   };
 
   const formatDuration = (sec: number) => {
@@ -2538,10 +2778,10 @@ const AppInner: React.FC = () => {
             t={t}
         />;
       case 'WORKER_VERIFICATION':
-        const worker = workers.find(w => w.id === view.workerId);
+        const worker = workers.find(w => w.id === view.workerId) || (currentUser && currentUser.id === view.workerId ? currentUser as Worker : undefined);
         return <WorkerVerificationScreen 
             workerId={view.workerId}
-            phoneNumber={worker ? `${worker.phoneNumber.code} ${worker.phoneNumber.number}` : ''}
+            phoneNumber={worker?.phoneNumber ? `${worker.phoneNumber.code} ${worker.phoneNumber.number}` : ''}
             onSubmit={handleVerificationSubmit}
             onBack={() => setView({ screen: 'AUTH' })}
             t={t}
@@ -2555,7 +2795,7 @@ const AppInner: React.FC = () => {
         return <UserDashboard 
           key={homeResetKey}
           workers={(allWorkers || []).filter(w => isBookableWorker(w))}
-          jobRequests={jobRequests}
+          jobRequests={visibleJobs}
           currentUserCountry={currentUser?.country}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
@@ -2569,14 +2809,14 @@ const AppInner: React.FC = () => {
           onBack={() => setView({ screen: 'USER_DASHBOARD' })}
           onContact={handleContact}
           onBookNow={handleBookNow}
-          allJobRequests={jobRequests}
+          allJobRequests={visibleJobs}
           t={t}
         />;
       case 'BOOKING':
         return <BookingScreen 
           worker={view.worker} 
           user={currentUser as User}
-          allJobRequests={jobRequests}
+          allJobRequests={visibleJobs}
           initialDate={view.date}
           initialTime={view.time}
           onBack={() => setView({ screen: 'WORKER_PROFILE', worker: view.worker })} 
@@ -2604,7 +2844,7 @@ const AppInner: React.FC = () => {
       case 'WORKER_DASHBOARD':
         return <WorkerDashboard 
           worker={normalizeWorker(currentUser as Worker)} 
-          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
+          jobRequests={(visibleJobs || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           invoices={invoices}
           onSelectJob={(job) => setView({ screen: 'JOB_DETAILS', job })}
           onEditProfile={() => setView({ screen: 'WORKER_PROFILE_EDIT' })}
@@ -2674,7 +2914,7 @@ const AppInner: React.FC = () => {
             otherParticipant={otherParticipant as User | Worker}
             messages={conversationMessages}
             invoices={invoices}
-            jobRequests={jobRequests}
+            jobRequests={visibleJobs}
             onSendMessage={handleSendMessage}
             onPayInvoice={handlePayInvoice}
             onUpdateJobLocation={handleUpdateJobLocation}
@@ -2721,7 +2961,8 @@ const AppInner: React.FC = () => {
         return <AdminDashboard 
             users={usersWithUpdatedData} 
             workers={workers} 
-            allJobs={jobRequests}
+            allJobs={visibleJobs}
+            onBackfillPublicProfiles={handleBackfillPublicProfiles}
             transactions={transactions}
             disputes={disputes}
             notifications={notifications}
@@ -2745,11 +2986,13 @@ const AppInner: React.FC = () => {
         const liveClient = users.find(u => u.id === view.user.id) || view.user;
         return <ClientProfileAdminView
             user={normalizeUser(liveClient)}
-            jobs={(jobRequests || []).filter(j => j.user.id === view.user.id)}
+            jobs={(visibleJobs || []).filter(j => j.user.id === view.user.id)}
             workers={workers}
             messages={messages}
             invoices={invoices}
             onViewConversation={handleAdminViewConversation}
+            onViewAsUser={() => openAdminViewAs(view.user.id, 'user')}
+            onSendPasswordReset={() => handleAdminPasswordReset(view.user.email)}
             onBack={() => setView({ screen: 'ADMIN_DASHBOARD' })}
             t={t}
         />
@@ -2757,14 +3000,31 @@ const AppInner: React.FC = () => {
         const liveAdminWorker = workers.find(w => w.id === view.worker.id) || view.worker;
         return <WorkerProfileAdminView
             worker={normalizeWorker(liveAdminWorker)}
-            jobs={(jobRequests || []).filter(j => j.workerId === view.worker.id)}
+            jobs={(visibleJobs || []).filter(j => j.workerId === view.worker.id)}
             users={users}
             messages={messages}
             invoices={invoices}
             onViewConversation={handleAdminViewConversation}
+            onViewAsUser={() => openAdminViewAs(view.worker.id, 'worker')}
+            onSendPasswordReset={() => handleAdminPasswordReset(view.worker.email)}
             onBack={() => setView({ screen: 'ADMIN_DASHBOARD' })}
             t={t}
         />
+      case 'ADMIN_VIEW_AS': {
+        const target = view.targetRole === 'worker'
+          ? (workers.find(w => w.id === view.targetId) as Worker | undefined)
+          : (users.find(u => u.id === view.targetId) as User | undefined);
+        if (!target) return <div>{t('view as user missing')}</div>;
+        return <AdminViewAsScreen
+          target={target}
+          targetRole={view.targetRole}
+          workers={workers}
+          jobs={visibleJobs}
+          invoices={invoices}
+          onBack={() => setView({ screen: view.targetRole === 'worker' ? 'ADMIN_WORKER_PROFILE' : 'ADMIN_CLIENT_PROFILE', ...(view.targetRole === 'worker' ? { worker: target as Worker } : { user: target as User }) } as View)}
+          t={t}
+        />;
+      }
       case 'ADMIN_WORKER_VERIFICATION':
           return <AdminWorkerVerificationScreen
               worker={view.worker}
@@ -2785,7 +3045,7 @@ const AppInner: React.FC = () => {
             otherParticipant={participant2}
             messages={(messages || []).filter(m => (m.senderId === participant1.id && m.receiverId === participant2.id) || (m.senderId === participant2.id && m.receiverId === participant1.id))}
             invoices={invoices}
-            jobRequests={jobRequests}
+            jobRequests={visibleJobs}
             onSendMessage={() => {}}
             onPayInvoice={() => {}}
             onMarkAsRead={() => {}}
@@ -2798,7 +3058,7 @@ const AppInner: React.FC = () => {
       case 'EARNINGS':
         return <EarningsScreen
           worker={normalizeWorker(currentUser as Worker)}
-          jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
+          jobRequests={(visibleJobs || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           invoices={invoices}
           onBack={() => setView({ screen: 'WORKER_DASHBOARD' })}
           t={t}
@@ -2814,7 +3074,7 @@ const AppInner: React.FC = () => {
             ? 'argentina'
             : 'bolivia';
         return <MyJobsScreen
-          jobRequests={(jobRequests || []).filter(j => j.user?.id === currentUser?.id || j.user?.id === auth.currentUser?.uid)}
+          jobRequests={(visibleJobs || []).filter(j => j.user?.id === currentUser?.id || j.user?.id === auth.currentUser?.uid)}
           invoices={invoices}
           workers={workers}
           userCountry={userCountry}

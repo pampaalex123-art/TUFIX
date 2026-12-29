@@ -171,7 +171,7 @@ const WorkerDashboard: React.FC<WorkerDashboardProps> = ({ worker, jobRequests, 
                           {request.status === 'completed' && <span className="text-xs bg-blue-100 text-blue-800 font-medium px-2.5 py-0.5 rounded-full">{t('completed_status')}</span>}
                            {isDisputeActive && <span className="text-xs bg-red-100 text-red-800 font-medium px-2.5 py-0.5 rounded-full">{t('disputed_status')}</span>}
                         </div>
-                        <p className="text-sm text-black mt-1">{request.user?.location || ''} &bull; {t('requested_on', { date: formatDate(request.date) })}</p>
+                        <p className="text-sm text-black mt-1">{request.location || ''} &bull; {t('requested_on', { date: formatDate(request.date) })}</p>
                         
                         <div className="mt-2">
                           {isAvailable ? (

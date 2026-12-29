@@ -1,4 +1,5 @@
 import type { Availability, Review, User, Worker } from '../types';
+import { stripSecretFields } from './privacy';
 import { coerceProfileDateString } from './profileRecords';
 
 /** Older Firestore documents may omit array fields that newer screens map over. */
@@ -17,40 +18,44 @@ export function safeRating(value: unknown): number {
 }
 
 export function normalizeWorker(worker: Worker): Worker {
+  const safe = stripSecretFields(worker as unknown as Record<string, unknown>) as unknown as Worker;
   return {
-    ...worker,
-    jobTypes: asArray<string>(worker.jobTypes),
-    regions: asArray<string>(worker.regions),
-    reviews: asArray<Review>(worker.reviews),
-    certificates: asArray<string>(worker.certificates),
-    credentialsHistory: asArray(worker.credentialsHistory),
-    availability: asRecord<Availability>(worker.availability),
-    availabilityOverrides: asRecord(worker.availabilityOverrides),
-    paymentMethods: worker.paymentMethods && typeof worker.paymentMethods === 'object' ? worker.paymentMethods : {},
-    rating: safeRating(worker.rating),
+    ...safe,
+    password: '',
+    jobTypes: asArray<string>(safe.jobTypes),
+    regions: asArray<string>(safe.regions),
+    reviews: asArray<Review>(safe.reviews),
+    certificates: asArray<string>(safe.certificates),
+    credentialsHistory: [],
+    availability: asRecord<Availability>(safe.availability),
+    availabilityOverrides: asRecord(safe.availabilityOverrides),
+    paymentMethods: safe.paymentMethods && typeof safe.paymentMethods === 'object' ? safe.paymentMethods : {},
+    rating: safeRating(safe.rating),
     avgJobCost:
-      worker.avgJobCost && typeof worker.avgJobCost === 'object'
-        ? worker.avgJobCost
-        : { amount: 0, currency: worker.country === 'argentina' ? 'ARS' : 'BOB' },
-    location: typeof worker.location === 'string' ? worker.location : '',
-    bio: typeof worker.bio === 'string' ? worker.bio : '',
-    name: typeof worker.name === 'string' ? worker.name : '',
-    email: typeof worker.email === 'string' ? worker.email : '',
-    signupDate: coerceProfileDateString(worker.signupDate),
-    lastLoginDate: coerceProfileDateString(worker.lastLoginDate),
+      safe.avgJobCost && typeof safe.avgJobCost === 'object'
+        ? safe.avgJobCost
+        : { amount: 0, currency: safe.country === 'argentina' ? 'ARS' : 'BOB' },
+    location: typeof safe.location === 'string' ? safe.location : '',
+    bio: typeof safe.bio === 'string' ? safe.bio : '',
+    name: typeof safe.name === 'string' ? safe.name : '',
+    email: typeof safe.email === 'string' ? safe.email : '',
+    signupDate: coerceProfileDateString(safe.signupDate),
+    lastLoginDate: coerceProfileDateString(safe.lastLoginDate),
   };
 }
 
 export function normalizeUser(user: User): User {
+  const safe = stripSecretFields(user as unknown as Record<string, unknown>) as unknown as User;
   return {
-    ...user,
-    reviews: asArray<Review>(user.reviews),
-    credentialsHistory: asArray(user.credentialsHistory),
-    rating: safeRating(user.rating),
-    location: typeof user.location === 'string' ? user.location : '',
-    name: typeof user.name === 'string' ? user.name : '',
-    email: typeof user.email === 'string' ? user.email : '',
-    signupDate: coerceProfileDateString(user.signupDate),
-    lastLoginDate: coerceProfileDateString(user.lastLoginDate),
+    ...safe,
+    password: '',
+    reviews: asArray<Review>(safe.reviews),
+    credentialsHistory: [],
+    rating: safeRating(safe.rating),
+    location: typeof safe.location === 'string' ? safe.location : '',
+    name: typeof safe.name === 'string' ? safe.name : '',
+    email: typeof safe.email === 'string' ? safe.email : '',
+    signupDate: coerceProfileDateString(safe.signupDate),
+    lastLoginDate: coerceProfileDateString(safe.lastLoginDate),
   };
 }

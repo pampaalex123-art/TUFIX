@@ -94,7 +94,8 @@ export function nextScreenForSession(input: {
   sessionRole?: string | null;
   screen: string;
   profileUserType?: string | null;
-}): SessionEntryScreen | null {
+  verificationStatus?: string | null;
+}): SessionEntryScreen | 'VERIFICATION_PENDING' | null {
   void input.profileUserType;
 
   const role = explicitRole(input.sessionRole);
@@ -103,8 +104,22 @@ export function nextScreenForSession(input: {
     // Leave ROLE_SELECTOR only when the person clicks a role.
     // A snapshot must not dismiss the picker.
     if (input.screen === 'ROLE_SELECTOR') return null;
+    if (
+      role === 'worker'
+      && !isDualRoleAccount(input.email)
+      && (input.verificationStatus === 'pending' || input.verificationStatus === 'declined')
+    ) {
+      if (input.screen === 'WORKER_VERIFICATION' || input.screen === 'VERIFICATION_PENDING') return null;
+      return 'VERIFICATION_PENDING';
+    }
     const home = dashboardScreenForRole(role);
-    return input.screen === home ? null : home;
+    // A client or worker session must not remain on the admin dashboard.
+    if (input.screen === 'ADMIN_DASHBOARD' && role !== 'admin') return home;
+    if (role === 'admin' && (input.screen === 'USER_DASHBOARD' || input.screen === 'WORKER_DASHBOARD')) return home;
+    // Stay on the current inner screen. A profile snapshot must not send the
+    // person back to the dashboard from chat, jobs, or booking.
+    if (input.screen !== 'AUTH') return null;
+    return home;
   }
 
   // A stored role this effect does not recognize (for example 'company')

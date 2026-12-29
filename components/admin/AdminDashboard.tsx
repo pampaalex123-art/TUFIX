@@ -117,6 +117,7 @@ interface AdminDashboardProps {
     onSelectVerification: (worker: Worker) => void;
     onEditTerms: () => void;
     onClearAllData: () => void;
+    onBackfillPublicProfiles?: () => void;
     t: (key: string) => string;
     adminId: string;
 }
@@ -157,7 +158,7 @@ const PieChart: React.FC<{ data: { label: string; value: number; color: string }
 };
 
 // --- MAIN COMPONENT ---
-const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs, transactions, disputes, notifications, messages, invoices, pendingVerifications, onSelectUser, onDeleteUser, onSelectWorker, onDeleteWorker, onSelectDispute, onSelectSupportConversation, onMarkMessagesRead, onSelectVerification, onEditTerms, onClearAllData, t, adminId }) => {
+const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs, transactions, disputes, notifications, messages, invoices, pendingVerifications, onSelectUser, onDeleteUser, onSelectWorker, onDeleteWorker, onSelectDispute, onSelectSupportConversation, onMarkMessagesRead, onSelectVerification, onEditTerms, onClearAllData, onBackfillPublicProfiles, t, adminId }) => {
     const [activeTab, setActiveTab] = useState<AdminTab>('clients');
     const [clientFilters, setClientFilters] = useState<ClientFilters>(initialClientFilters);
     const [workerFilters, setWorkerFilters] = useState<WorkerFilters>(initialWorkerFilters);
@@ -911,6 +912,17 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                         <div>
                             <h2 className="text-2xl font-bold text-black mb-4">{t('financial settings')}</h2>
                             <AdminCentralQrSettings t={t} />
+                            <div className="bg-slate-50 p-4 sm:p-6 rounded-xl border border-slate-200 mt-6">
+                                <h3 className="text-lg font-bold text-black">{t('public profile backfill title')}</h3>
+                                <p className="text-sm text-slate-600 mt-2">{t('public profile backfill hint')}</p>
+                                <button
+                                    type="button"
+                                    onClick={onBackfillPublicProfiles}
+                                    className="mt-4 w-full sm:w-auto bg-purple-600 text-white font-bold py-3 px-4 rounded-lg"
+                                >
+                                    {t('public profile backfill action')}
+                                </button>
+                            </div>
                             <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 mt-6">
                                 <div className="flex flex-col md:flex-row md:items-center justify-between space-y-4 md:space-y-0">
                                     <div>

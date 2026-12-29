@@ -1,0 +1,668 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Custom claim only. Profile userType and email are not admin authority.
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function publicUserTypeOnCreate() {
+      return request.resource.data.keys().hasAll(['userType'])
+        && request.resource.data.userType in ['user', 'worker'];
+    }
+
+    // Workers cannot create themselves already approved or verified.
+    function workerVerificationOnCreateOk() {
+      return !request.resource.data.keys().hasAny(['verificationStatus'])
+        || request.resource.data.verificationStatus == 'pending';
+    }
+
+    // Photos may be attached only while verification stays pending.
+    // Changing verificationStatus (including to 'approved' or 'verified') is denied.
+    function verificationPhotosAllowed() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['idPhotoUrl', 'selfiePhotoUrl'])
+        || (
+          request.resource.data.keys().hasAll(['verificationStatus'])
+          && request.resource.data.verificationStatus == 'pending'
+          && (
+            !resource.data.keys().hasAny(['verificationStatus'])
+            || resource.data.verificationStatus == 'pending'
+          )
+          && !changed.hasAny(['verificationStatus'])
+        );
+    }
+
+    function ownerProfileUpdateSafe() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['userType', 'verificationStatus', 'rating', 'reviews', 'payoutDetails'])
+        && verificationPhotosAllowed()
+        && secretFieldsUnchangedOrRemoved()
+        && cardSecretsUnchangedOrRemoved();
+    }
+
+    function paymentMethodField(data, key) {
+      return data.keys().hasAny(['paymentMethods'])
+        && data.paymentMethods.keys().hasAny([key])
+        ? data.paymentMethods[key]
+        : null;
+    }
+
+    function cardSecretsUnchangedOrRemoved() {
+      let beforeNumber = paymentMethodField(resource.data, 'cardNumber');
+      let afterNumber = paymentMethodField(request.resource.data, 'cardNumber');
+      let beforeExpiry = paymentMethodField(resource.data, 'cardExpiry');
+      let afterExpiry = paymentMethodField(request.resource.data, 'cardExpiry');
+      return (afterNumber == null || afterNumber == beforeNumber)
+        && (afterExpiry == null || afterExpiry == beforeExpiry);
+    }
+
+    function profileCreateHasNoCardSecrets() {
+      return paymentMethodField(request.resource.data, 'cardNumber') == null
+        && paymentMethodField(request.resource.data, 'cardExpiry') == null;
+    }
+
+    // Leftover password fields may stay until the owner-approved cleanup.
+    // New writes cannot add or change them. Removing them is allowed.
+    function secretFieldsUnchangedOrRemoved() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let passwordOk = !after.keys().hasAny(['password'])
+        || (before.keys().hasAny(['password']) && after.password == before.password);
+      let historyOk = !after.keys().hasAny(['credentialsHistory'])
+        || (before.keys().hasAny(['credentialsHistory']) && after.credentialsHistory == before.credentialsHistory);
+      return passwordOk && historyOk;
+    }
+
+    function profileCreateHasNoSecrets() {
+      return !request.resource.data.keys().hasAny(['password', 'credentialsHistory']);
+    }
+
+    function publicClientKeysOk() {
+      return request.resource.data.keys().hasOnly([
+          'id', 'name', 'avatarUrl', 'userType', 'country', 'rating', 'reviews', 'signupDate'
+        ])
+        && request.resource.data.userType == 'user';
+    }
+
+    function publicWorkerKeysOk() {
+      return request.resource.data.keys().hasOnly([
+          'id', 'name', 'avatarUrl', 'userType', 'country', 'rating', 'reviews',
+          'service', 'jobTypes', 'location', 'regions', 'avgJobCost', 'bio',
+          'availability', 'availabilityOverrides', 'verificationStatus',
+          'certificates', 'signupDate', 'coordinates'
+        ])
+        && request.resource.data.userType == 'worker';
+    }
+
+    function sameOptional(data, other, key) {
+      let left = data.keys().hasAny([key]) ? data[key] : null;
+      let right = other.keys().hasAny([key]) ? other[key] : null;
+      return left == right;
+    }
+
+    function publicClientMatchesPrivate(profileId) {
+      let path = /databases/$(database)/documents/users/$(profileId);
+      return exists(path)
+        && sameOptional(request.resource.data, get(path).data, 'rating')
+        && sameOptional(request.resource.data, get(path).data, 'reviews');
+    }
+
+    function publicWorkerMatchesPrivate(profileId) {
+      let path = /databases/$(database)/documents/workers/$(profileId);
+      return exists(path)
+        && sameOptional(request.resource.data, get(path).data, 'verificationStatus')
+        && sameOptional(request.resource.data, get(path).data, 'rating')
+        && sameOptional(request.resource.data, get(path).data, 'reviews')
+        && sameOptional(request.resource.data, get(path).data, 'certificates');
+    }
+
+    function jobUserUpdateSafe() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['user']) || jobClientSnapshotSafe();
+    }
+
+    function jobClientSnapshotSafe() {
+      let user = request.resource.data.user;
+      return user.keys().hasOnly(['id', 'name', 'avatarUrl', 'rating', 'userType'])
+        && !user.keys().hasAny(['password', 'credentialsHistory', 'email', 'phoneNumber', 'idNumber', 'location', 'coordinates']);
+    }
+
+    function invoicePaymentVerified(invoice) {
+      return invoice.status in ['held', 'released'];
+    }
+
+    function invoiceBelongsToJob(jobId, invoiceId) {
+      let job = get(/databases/$(database)/documents/jobRequests/$(jobId)).data;
+      let invoicePath = /databases/$(database)/documents/invoices/$(invoiceId);
+      return exists(invoicePath)
+        && get(invoicePath).data.keys().hasAny(['jobId'])
+        && get(invoicePath).data.jobId == jobId
+        && get(invoicePath).data.workerId == job.workerId
+        && (
+          (get(invoicePath).data.keys().hasAny(['userId']) && job.keys().hasAny(['user']) && get(invoicePath).data.userId == job.user.id)
+          || (get(invoicePath).data.keys().hasAny(['clientId']) && job.keys().hasAny(['user']) && get(invoicePath).data.clientId == job.user.id)
+        );
+    }
+
+    function jobPaymentVerified(jobId) {
+      let jobPath = /databases/$(database)/documents/jobRequests/$(jobId);
+      return exists(jobPath)
+        && get(jobPath).data.keys().hasAny(['invoiceId'])
+        && invoiceBelongsToJob(jobId, get(jobPath).data.invoiceId)
+        && invoicePaymentVerified(get(/databases/$(database)/documents/invoices/$(get(jobPath).data.invoiceId)).data);
+    }
+
+    function jobLocationPartiesMatch(jobId) {
+      let jobPath = /databases/$(database)/documents/jobRequests/$(jobId);
+      return exists(jobPath)
+        && request.resource.data.jobId == jobId
+        && request.resource.data.workerId == get(jobPath).data.workerId
+        && get(jobPath).data.keys().hasAny(['user'])
+        && request.resource.data.clientId == get(jobPath).data.user.id;
+    }
+
+    function workerIdSame() {
+      let before = resource.data.keys().hasAny(['workerId']);
+      let after = request.resource.data.keys().hasAny(['workerId']);
+      return before == after && (!before || resource.data.workerId == request.resource.data.workerId);
+    }
+
+    function clientIdSame() {
+      let before = resource.data.keys().hasAny(['clientId']);
+      let after = request.resource.data.keys().hasAny(['clientId']);
+      return before == after && (!before || resource.data.clientId == request.resource.data.clientId);
+    }
+
+    function userIdSame() {
+      let before = resource.data.keys().hasAny(['userId']);
+      let after = request.resource.data.keys().hasAny(['userId']);
+      return before == after && (!before || resource.data.userId == request.resource.data.userId);
+    }
+
+    function senderIdSame() {
+      let before = resource.data.keys().hasAny(['senderId']);
+      let after = request.resource.data.keys().hasAny(['senderId']);
+      return before == after && (!before || resource.data.senderId == request.resource.data.senderId);
+    }
+
+    function receiverIdSame() {
+      let before = resource.data.keys().hasAny(['receiverId']);
+      let after = request.resource.data.keys().hasAny(['receiverId']);
+      return before == after && (!before || resource.data.receiverId == request.resource.data.receiverId);
+    }
+
+    function callerIdSame() {
+      let before = resource.data.keys().hasAny(['callerId']);
+      let after = request.resource.data.keys().hasAny(['callerId']);
+      return before == after && (!before || resource.data.callerId == request.resource.data.callerId);
+    }
+
+    function raisedByIdSame() {
+      let before = resource.data.keys().hasAny(['raisedById']);
+      let after = request.resource.data.keys().hasAny(['raisedById']);
+      return before == after && (!before || resource.data.raisedById == request.resource.data.raisedById);
+    }
+
+    function nestedUserIdSame() {
+      let before = resource.data.keys().hasAny(['user']) && resource.data.user.keys().hasAny(['id']);
+      let after = request.resource.data.keys().hasAny(['user']) && request.resource.data.user.keys().hasAny(['id']);
+      return before == after && (!before || resource.data.user.id == request.resource.data.user.id);
+    }
+
+    function jobPayoutFieldsUnchanged() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['adminPayoutStatus', 'adminPayoutClaimedAt', 'adminReviewedAt', 'adminPayoutResult', 'workerAmount', 'tufixFee', 'payoutRecordedBy', 'payoutBankReference']);
+    }
+
+    function clientConfirmedUnchanged() {
+      let before = resource.data.keys().hasAny(['client_confirmed']);
+      let after = request.resource.data.keys().hasAny(['client_confirmed']);
+      return before == after && (!before || resource.data.client_confirmed == request.resource.data.client_confirmed);
+    }
+
+    function invoiceIdSetOnce(jobId) {
+      let before = resource.data.keys().hasAny(['invoiceId']);
+      let after = request.resource.data.keys().hasAny(['invoiceId']);
+      return (!before && !after)
+        || (before && after && resource.data.invoiceId == request.resource.data.invoiceId)
+        || (
+          !before
+          && after
+          && request.auth.uid == resource.data.workerId
+          && invoiceBelongsToJob(jobId, request.resource.data.invoiceId)
+        );
+    }
+
+    function workerConfirmedUnchanged() {
+      let before = resource.data.keys().hasAny(['worker_confirmed']);
+      let after = request.resource.data.keys().hasAny(['worker_confirmed']);
+      return before == after && (!before || resource.data.worker_confirmed == request.resource.data.worker_confirmed);
+    }
+
+    // Only the assigned worker may set worker_confirmed, and only while marking the job finished.
+    function workerMarksJobFinished() {
+      return resource.data.keys().hasAny(['workerId'])
+        && request.auth.uid == resource.data.workerId
+        && request.resource.data.worker_confirmed == true
+        && request.resource.data.status == 'worker_completed'
+        && (
+          !resource.data.keys().hasAny(['worker_confirmed'])
+          || resource.data.worker_confirmed != true
+        );
+    }
+
+    function workerConfirmedUpdateOk() {
+      return workerConfirmedUnchanged() || workerMarksJobFinished();
+    }
+
+    function disputeIdIsSet(data) {
+      return data.keys().hasAny(['disputeId'])
+        && data.disputeId is string
+        && data.disputeId.size() > 0;
+    }
+
+    // A party may attach a disputeId only once, and only to a dispute they raised for this job.
+    function disputeIdSetOnce(jobId) {
+      let before = disputeIdIsSet(resource.data);
+      let after = disputeIdIsSet(request.resource.data);
+      return (before && after && resource.data.disputeId == request.resource.data.disputeId)
+        || (!before && !after)
+        || (
+          !before
+          && after
+          && exists(/databases/$(database)/documents/disputes/$(request.resource.data.disputeId))
+          && get(/databases/$(database)/documents/disputes/$(request.resource.data.disputeId)).data.raisedById == request.auth.uid
+          && get(/databases/$(database)/documents/disputes/$(request.resource.data.disputeId)).data.jobId == jobId
+        );
+    }
+
+    function jobCreateSafe() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['status'])
+        && data.status == 'pending'
+        && (!data.keys().hasAny(['client_confirmed']) || data.client_confirmed == false)
+        && (!data.keys().hasAny(['worker_confirmed']) || data.worker_confirmed == false)
+        && !data.keys().hasAny(['invoiceId', 'adminPayoutStatus', 'disputeId', 'adminPayoutResult']);
+    }
+
+    function invoiceJobIdSame() {
+      let before = resource.data.keys().hasAny(['jobId']);
+      let after = request.resource.data.keys().hasAny(['jobId']);
+      return before == after && (!before || resource.data.jobId == request.resource.data.jobId);
+    }
+
+    function isJobClient(data) {
+      return (data.keys().hasAny(['userId']) && data.userId == request.auth.uid)
+        || (data.keys().hasAny(['clientId']) && data.clientId == request.auth.uid)
+        || (
+          data.keys().hasAny(['user'])
+          && data.user.keys().hasAny(['id'])
+          && data.user.id == request.auth.uid
+        );
+    }
+
+    function isJobParty(data) {
+      return isJobClient(data)
+        || (data.keys().hasAny(['workerId']) && data.workerId == request.auth.uid);
+    }
+
+    function isInvoiceParty(data) {
+      return (data.keys().hasAny(['userId']) && data.userId == request.auth.uid)
+        || (data.keys().hasAny(['clientId']) && data.clientId == request.auth.uid)
+        || (data.keys().hasAny(['workerId']) && data.workerId == request.auth.uid);
+    }
+
+    function isDisputeParty(data) {
+      return (data.keys().hasAny(['clientId']) && data.clientId == request.auth.uid)
+        || (data.keys().hasAny(['workerId']) && data.workerId == request.auth.uid)
+        || (data.keys().hasAny(['raisedById']) && data.raisedById == request.auth.uid)
+        || (data.keys().hasAny(['userId']) && data.userId == request.auth.uid);
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated(); // prelock: keep directory readable until publicProfiles is filled
+      allow create: if (isAdmin() || (isOwner(userId) && publicUserTypeOnCreate()))
+        && profileCreateHasNoSecrets()
+        && profileCreateHasNoCardSecrets();
+      allow update: if (isAdmin() && secretFieldsUnchangedOrRemoved() && cardSecretsUnchangedOrRemoved())
+        || (isOwner(userId) && ownerProfileUpdateSafe());
+      allow delete: if isAdmin();
+    }
+
+    match /workers/{workerId} {
+      allow read: if isAuthenticated(); // prelock: keep directory readable until publicProfiles is filled
+      allow create: if (isAdmin()
+        || (isOwner(workerId) && publicUserTypeOnCreate() && workerVerificationOnCreateOk()))
+        && profileCreateHasNoSecrets()
+        && profileCreateHasNoCardSecrets();
+      allow update: if (isAdmin() && secretFieldsUnchangedOrRemoved() && cardSecretsUnchangedOrRemoved())
+        || (isOwner(workerId) && ownerProfileUpdateSafe());
+      allow delete: if isAdmin();
+    }
+
+    match /publicProfiles/{profileId} {
+      allow read: if isAuthenticated();
+      allow create, update: if (isAdmin() || isOwner(profileId))
+        && publicClientKeysOk()
+        && publicClientMatchesPrivate(profileId);
+      allow delete: if isAdmin();
+    }
+
+    match /publicWorkerProfiles/{profileId} {
+      allow read: if isAuthenticated();
+      allow create, update: if (isAdmin() || isOwner(profileId))
+        && publicWorkerKeysOk()
+        && publicWorkerMatchesPrivate(profileId);
+      allow delete: if isAdmin();
+    }
+
+    // Job documents store the client on `user.id` (and may also use userId/clientId).
+    match /jobRequests/{jobId} {
+      allow read: if isAuthenticated() && (isJobParty(resource.data) || isAdmin());
+      allow create: if isAuthenticated() && (
+        isAdmin()
+        || (isJobClient(request.resource.data) && jobCreateSafe())
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && isJobParty(resource.data)
+        && workerIdSame()
+        && clientIdSame()
+        && userIdSame()
+        && nestedUserIdSame()
+        && jobPayoutFieldsUnchanged()
+        && clientConfirmedUnchanged()
+        && workerConfirmedUpdateOk()
+        && invoiceIdSetOnce(jobId)
+        && disputeIdSetOnce(jobId)
+      );
+      allow delete: if isAdmin();
+    }
+
+    function invoiceMoneyUnchanged() {
+      return request.resource.data.subtotal == resource.data.subtotal
+        && request.resource.data.platformFee == resource.data.platformFee
+        && request.resource.data.total == resource.data.total
+        && request.resource.data.currency == resource.data.currency;
+    }
+
+    function invoiceStatusUnchanged() {
+      return request.resource.data.status == resource.data.status;
+    }
+
+    function invoicePaymentFieldsUnchanged() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny(['paidAt', 'releasedAt', 'transactionId', 'paymentProvider', 'providerPaymentId']);
+    }
+
+    function invoiceBoliviaPaymentStatusUnchanged() {
+      let before = resource.data.keys().hasAny(['boliviaPaymentStatus']);
+      let after = request.resource.data.keys().hasAny(['boliviaPaymentStatus']);
+      return before == after && (!before || resource.data.boliviaPaymentStatus == request.resource.data.boliviaPaymentStatus);
+    }
+
+    // Invoices use `userId` for the client. Older rules looked at `clientId` only.
+    // C4: clients cannot mark held/released or rewrite amounts. Admin SDK bypasses rules.
+    match /invoices/{invoiceId} {
+      allow read: if isAuthenticated() && (isInvoiceParty(resource.data) || isAdmin());
+      allow create: if isAuthenticated() && (
+        isAdmin()
+        || (
+          request.resource.data.keys().hasAny(['workerId'])
+          && request.resource.data.workerId == request.auth.uid
+          &&           request.resource.data.status == 'pending'
+          && !request.resource.data.keys().hasAny(['boliviaPaymentStatus', 'paidAt', 'releasedAt', 'transactionId', 'paymentProvider', 'providerPaymentId'])
+        )
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && isInvoiceParty(resource.data)
+        && workerIdSame()
+        && clientIdSame()
+        && userIdSame()
+        && invoiceStatusUnchanged()
+        && invoiceMoneyUnchanged()
+        && invoicePaymentFieldsUnchanged()
+        && invoiceJobIdSame()
+        && invoiceBoliviaPaymentStatusUnchanged()
+      );
+      allow delete: if isAdmin();
+    }
+
+    function isCallDocument(data) {
+      return data.keys().hasAny(['callerId']);
+    }
+
+    function receiverMarksChatReadOnly() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['isRead'])
+        && request.resource.data.isRead == true;
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        resource.data.senderId == request.auth.uid
+        || resource.data.receiverId == request.auth.uid
+        || resource.data.callerId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isAuthenticated() && (
+        request.resource.data.senderId == request.auth.uid
+        || request.resource.data.callerId == request.auth.uid
+        || isAdmin()
+      );
+      // Chat receivers may only mark a message read. Call documents keep signaling updates.
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && isCallDocument(resource.data)
+        && (
+          resource.data.callerId == request.auth.uid
+          || resource.data.receiverId == request.auth.uid
+        )
+        && senderIdSame()
+        && receiverIdSame()
+        && callerIdSame()
+      ) || (
+        isAuthenticated()
+        && !isCallDocument(resource.data)
+        && resource.data.senderId == request.auth.uid
+        && senderIdSame()
+        && receiverIdSame()
+        && callerIdSame()
+      ) || (
+        isAuthenticated()
+        && !isCallDocument(resource.data)
+        && resource.data.receiverId == request.auth.uid
+        && receiverMarksChatReadOnly()
+        && senderIdSame()
+        && receiverIdSame()
+        && callerIdSame()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAuthenticated() && (request.resource.data.userId == request.auth.uid || isAdmin());
+      allow update: if isAuthenticated() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if isAuthenticated() && (
+        isAdmin()
+        || (resource.data.keys().hasAny(['clientId']) && resource.data.clientId == request.auth.uid)
+        || (resource.data.keys().hasAny(['workerId']) && resource.data.workerId == request.auth.uid)
+        || (resource.data.keys().hasAny(['userId']) && resource.data.userId == request.auth.uid)
+      );
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    function disputeMessagesAppendOnly() {
+      let before = resource.data.keys().hasAny(['messages']) ? resource.data.messages : [];
+      let after = request.resource.data.keys().hasAny(['messages']) ? request.resource.data.messages : [];
+      return after.size() >= before.size()
+        && (before.size() == 0 || after[0:before.size()] == before);
+    }
+
+    function disputePartyAppendsMessagesOnly() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['messages'])
+        && disputeMessagesAppendOnly();
+    }
+
+    // Disputes are queried by clientId/workerId and stored with raisedById.
+    match /disputes/{disputeId} {
+      allow read: if isAuthenticated() && (isDisputeParty(resource.data) || isAdmin());
+      allow create: if isAuthenticated() && (
+        isAdmin()
+        || (
+          request.resource.data.keys().hasAny(['raisedById'])
+          && request.resource.data.raisedById == request.auth.uid
+          && isDisputeParty(request.resource.data)
+        )
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && isDisputeParty(resource.data)
+        && clientIdSame()
+        && workerIdSame()
+        && raisedByIdSame()
+        && userIdSame()
+        && disputePartyAppendsMessagesOnly()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /systemConfig/{configId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    function qrRecordOk() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['ownerId', 'imageDataUrl', 'payload', 'qrChecksum', 'paymentCrc', 'expiry', 'providedExpiry', 'updatedAt', 'updatedBy'])
+        && data.ownerId is string
+        && data.imageDataUrl is string
+        && data.imageDataUrl.size() > 0
+        && data.imageDataUrl.size() <= 700000
+        && data.imageDataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.payload is string
+        && data.payload.size() > 0
+        && data.payload.size() <= 4000
+        && data.qrChecksum == 'valid'
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 40;
+    }
+
+    // Central receiving QR is readable by signed-in clients who need to pay.
+    // It is not stored in systemConfig, so Terms saves cannot delete it.
+    match /tufixPaymentConfig/{docId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() && qrRecordOk() && !request.resource.data.keys().hasAny(['updatedBy']);
+    }
+
+    // Worker receiving-QR images are private payout details.
+    // Only the worker who owns the document, or an admin, may read or replace it.
+    match /workerPaymentQr/{workerId} {
+      allow read: if isOwner(workerId) || isAdmin();
+      allow create, update: if (isOwner(workerId) || isAdmin())
+        && request.resource.data.ownerId == workerId
+        && qrRecordOk();
+      allow delete: if isOwner(workerId) || isAdmin();
+    }
+
+    // Server-only. The Admin SDK bypasses these rules.
+    match /config/{configId} {
+      allow read, write: if false;
+    }
+
+    match /oauthStates/{nonce} {
+      allow read, write: if false;
+    }
+
+    match /otpChallenges/{uid} {
+      allow read, write: if false;
+    }
+
+    match /otpRateLimits/{key} {
+      allow read, write: if false;
+    }
+
+    // In-app support. The signed-in user can read only the ticket whose id is their uid.
+    // The Admin SDK (api/support) is the only writer. This block is additive for PR #7.
+    match /supportTickets/{ticketId} {
+      allow read: if isOwner(ticketId) && resource.data.userId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Rate-limit counters are server-only. The Admin SDK bypasses these rules.
+    match /supportRateLimits/{uid} {
+      allow read, write: if false;
+    }
+
+    match /supportGlobalLimits/{key} {
+      allow read, write: if false;
+    }
+
+    match /supportReplyLimits/{key} {
+      allow read, write: if false;
+    }
+
+    // Payment webhook idempotency keys. Admin SDK only.
+    match /processedPaymentEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /jobLocations/{jobId} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && resource.data.clientId == request.auth.uid)
+        || (
+          isAuthenticated()
+          && resource.data.workerId == request.auth.uid
+          && jobPaymentVerified(jobId)
+        );
+      allow create: if isAuthenticated()
+        && request.resource.data.clientId == request.auth.uid
+        && jobLocationPartiesMatch(jobId);
+      allow update: if isAdmin()
+        || (
+          isAuthenticated()
+          && resource.data.clientId == request.auth.uid
+          && request.resource.data.clientId == resource.data.clientId
+          && request.resource.data.workerId == resource.data.workerId
+          && request.resource.data.jobId == jobId
+          && jobLocationPartiesMatch(jobId)
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.adminId == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.keys().hasOnly(['adminId', 'action', 'targetUserId', 'targetRole', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    match /calls/{callId} {
+      allow read: if isAuthenticated() && (resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && (request.resource.data.callerId == request.auth.uid || isAdmin());
+      allow update: if isAuthenticated() && (resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.callerId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
+    }
+  }
+}

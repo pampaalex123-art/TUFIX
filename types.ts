@@ -132,7 +132,7 @@ export interface Worker {
   id: string;
   name: string;
   email: string;
-  password: string;
+  password?: string;
   service: ServiceCategory;
   jobTypes: string[];
   location: string;
@@ -170,7 +170,7 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  password: string;
+  password?: string;
   location: string;
   coordinates?: Coordinates;
   avatarUrl: string;
