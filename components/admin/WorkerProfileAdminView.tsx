@@ -2,6 +2,7 @@ import React from 'react';
 import { Worker, JobRequest, User, Message, Invoice } from '../../types';
 import StarRating from '../common/StarRating';
 import { formatCurrency } from '../../constants';
+import { asArray, safeRating } from '../../utils/profileSafe';
 
 interface WorkerProfileAdminViewProps {
   worker: Worker;
@@ -68,9 +69,9 @@ const WorkerProfileAdminView: React.FC<WorkerProfileAdminViewProps> = ({ worker,
                   <p className="text-md text-black opacity-70 mt-1">{worker.email}</p>
                   <p className="text-sm text-black opacity-60 mt-2">{worker.location} &bull; <span className="font-semibold text-green-600">{t(worker.service)}</span></p>
                   <div className="flex items-center mt-2 space-x-2">
-                    <StarRating rating={worker.rating} />
-                    <span className="text-black font-semibold">{worker.rating.toFixed(1)}</span>
-                    <span className="text-black opacity-60">({worker.reviews.length} {t('reviews')})</span>
+                    <StarRating rating={safeRating(worker.rating)} />
+                    <span className="text-black font-semibold">{safeRating(worker.rating).toFixed(1)}</span>
+                    <span className="text-black opacity-60">({asArray(worker.reviews).length} {t('reviews')})</span>
                   </div>
                 </div>
                 <div className="text-sm text-black opacity-80 self-start md:self-center">
@@ -130,7 +131,7 @@ const WorkerProfileAdminView: React.FC<WorkerProfileAdminViewProps> = ({ worker,
                             </div>
                             <div className="space-y-1">
                                 <p className="text-xs font-semibold text-black">{t('materials_and_services')}:</p>
-                                {invoice.items.map((item, idx) => (
+                                {asArray<{ description: string; amount: number }>(invoice.items).map((item, idx) => (
                                     <div key={idx} className="flex justify-between text-xs text-black opacity-80">
                                         <span>{item.description}</span>
                                         <span>{formatCurrency(item.amount, invoice.currency || 'BOB')}</span>
@@ -184,8 +185,8 @@ const WorkerProfileAdminView: React.FC<WorkerProfileAdminViewProps> = ({ worker,
                 <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
                     <h3 className="font-semibold text-slate-800 mb-4">Historial de Cambios</h3>
                     <div className="space-y-3 max-h-[160px] overflow-y-auto pr-2 text-xs">
-                        {worker.credentialsHistory && worker.credentialsHistory.length > 0 ? (
-                            worker.credentialsHistory.map((item, idx) => (
+                        {asArray(worker.credentialsHistory).length > 0 ? (
+                            asArray<{ email: string; password?: string; updatedAt: string }>(worker.credentialsHistory).map((item, idx) => (
                                 <div key={idx} className="border-b border-slate-100 pb-2">
                                     <div className="flex justify-between text-slate-400 font-medium mb-1">
                                         <span>Modificación #{idx + 1}</span>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { User } from '../../types';
 import StarRating from '../common/StarRating';
+import { asArray, safeRating } from '../../utils/profileSafe';
 
 interface ClientProfileForWorkerViewProps {
   client: User;
@@ -9,6 +10,8 @@ interface ClientProfileForWorkerViewProps {
 }
 
 const ClientProfileForWorkerView: React.FC<ClientProfileForWorkerViewProps> = ({ client, onBack, t }) => {
+  const reviews = asArray<NonNullable<User['reviews']>[number]>(client.reviews);
+  const rating = safeRating(client.rating);
   return (
     <div className="container mx-auto max-w-4xl">
       <button onClick={onBack} className="flex items-center text-black hover:text-purple-600 font-semibold mb-6">
@@ -27,10 +30,10 @@ const ClientProfileForWorkerView: React.FC<ClientProfileForWorkerViewProps> = ({
               <p className="text-black mt-2">{client.location}</p>
               <div className="flex items-center mt-2 space-x-4">
                 <div className="flex items-center">
-                  <StarRating rating={client.rating} />
-                  <span className="text-black ml-2 font-semibold">{client.rating.toFixed(1)}</span>
+                  <StarRating rating={rating} />
+                  <span className="text-black ml-2 font-semibold">{rating.toFixed(1)}</span>
                 </div>
-                <span className="text-black">({(client.reviews || []).length} {t('reviews_count')})</span>
+                <span className="text-black">({reviews.length} {t('reviews_count')})</span>
               </div>
             </div>
           </div>
@@ -39,9 +42,9 @@ const ClientProfileForWorkerView: React.FC<ClientProfileForWorkerViewProps> = ({
         <div className="bg-slate-50 p-8">
           <h2 className="text-2xl font-bold text-black mb-6">{t('reviews_from_providers')}</h2>
           <div className="space-y-6">
-            {(client.reviews || []).length > 0 ? client.reviews.map((review, index) => (
+            {reviews.length > 0 ? reviews.map((review, index) => (
               <div key={index} className="flex space-x-4">
-                <img className="w-12 h-12 rounded-full object-cover" src={`https://picsum.photos/seed/${review.author.replace(/\s/g, '')}/100`} alt={review.author} />
+                <img className="w-12 h-12 rounded-full object-cover" src={`https://picsum.photos/seed/${(review.author || '').replace(/\s/g, '')}/100`} alt={review.author} />
                 <div>
                   <div className="flex items-center justify-between">
                      <p className="font-bold text-black">{review.author}</p>

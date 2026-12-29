@@ -7,6 +7,7 @@ import { Language } from '../shared/LoginScreen';
 import MercadoPagoConnect from './MercadoPagoConnect';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 import { shiftCalendarMonth, toLocalDateString } from '../../utils/time';
+import { asArray, normalizeWorker } from '../../utils/profileSafe';
 import PaymentQrUpload from '../shared/PaymentQrUpload';
 import { auth } from '../../firebase';
 import { loadWorkerPaymentQr, saveWorkerPaymentQr, type StoredPaymentQr } from '../../lib/payments/qrStore';
@@ -91,21 +92,24 @@ interface WorkerProfileEditProps {
 
 const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, onBack, t, language }) => {
   const { showToast } = useToast();
+  const safeWorker = normalizeWorker(worker);
   const [formData, setFormData] = useState<Worker>({
-    ...worker,
-    avgJobCost: worker.avgJobCost || { amount: 0, currency: worker.country === 'argentina' ? 'ARS' : 'BOB' },
-    paymentMethods: worker.paymentMethods || {},
-    regions: worker.regions || [],
-    jobTypes: worker.jobTypes || [],
-    availabilityOverrides: worker.availabilityOverrides || {},
+    ...safeWorker,
+    avgJobCost: safeWorker.avgJobCost || { amount: 0, currency: safeWorker.country === 'argentina' ? 'ARS' : 'BOB' },
+    paymentMethods: safeWorker.paymentMethods || {},
+    regions: asArray<string>(safeWorker.regions),
+    jobTypes: asArray<string>(safeWorker.jobTypes),
+    availability: safeWorker.availability || {},
+    availabilityOverrides: safeWorker.availabilityOverrides || {},
+    certificates: asArray<string>(safeWorker.certificates),
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [newRegion, setNewRegion] = useState('');
   const [selectedCountry, setSelectedCountry] = useState<'argentina' | 'bolivia'>(
     inferMarketplaceCountry({
-      country: worker.country,
-      location: worker.location,
-      phoneCode: worker.phoneNumber?.code,
+      country: safeWorker.country,
+      location: safeWorker.location,
+      phoneCode: safeWorker.phoneNumber?.code,
     })
   );
   const initialCity = useMemo(() => {
@@ -128,7 +132,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
 
   useEffect(() => {
     let cancelled = false;
-    loadWorkerPaymentQr(worker.id)
+    loadWorkerPaymentQr(safeWorker.id)
       .then((record) => {
         if (!cancelled) {
           setExistingQr(record);
@@ -147,7 +151,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
         if (!cancelled) setExistingQr(null);
       });
     return () => { cancelled = true; };
-  }, [worker.id]);
+  }, [safeWorker.id]);
 
   useEffect(() => {
     setFormData(prev => ({
@@ -222,18 +226,18 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
   const handleAddRegion = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && newRegion.trim() !== '') {
       e.preventDefault();
-      if (!formData.regions.includes(newRegion.trim())) {
-        setFormData(prev => ({ ...prev, regions: [...prev.regions, newRegion.trim()] }));
+      if (!asArray<string>(formData.regions).includes(newRegion.trim())) {
+        setFormData(prev => ({ ...prev, regions: [...asArray<string>(prev.regions), newRegion.trim()] }));
       }
       setNewRegion('');
     }
   };
 
-  const handleRemoveRegion = (regionToRemove: string) => setFormData(prev => ({ ...prev, regions: prev.regions.filter(r => r !== regionToRemove) }));
+  const handleRemoveRegion = (regionToRemove: string) => setFormData(prev => ({ ...prev, regions: asArray<string>(prev.regions).filter(r => r !== regionToRemove) }));
 
   const handleJobTypeChange = (jobType: string, checked: boolean) => {
     setFormData(prev => {
-      const newJobTypes = new Set(prev.jobTypes);
+      const newJobTypes = new Set(asArray<string>(prev.jobTypes));
       checked ? newJobTypes.add(jobType) : newJobTypes.delete(jobType);
       return { ...prev, jobTypes: Array.from(newJobTypes) };
     });
@@ -288,19 +292,19 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
   };
 
   const handleAvailabilityToggle = (day: DayOfWeek, checked: boolean) => {
-    setFormData(prev => ({ ...prev, availability: { ...prev.availability, [day]: checked ? { start: '09:00', end: '17:00' } : null } }));
+    setFormData(prev => ({ ...prev, availability: { ...(prev.availability || {}), [day]: checked ? { start: '09:00', end: '17:00' } : null } }));
   };
 
   const handleTimeChange = (day: DayOfWeek, timeType: 'start' | 'end', value: string) => {
     setFormData(prev => {
-        const dayAvailability = prev.availability[day];
+        const dayAvailability = prev.availability?.[day];
         
         // Do not update if the day is not available (is null)
         if (dayAvailability) {
             return {
                 ...prev,
                 availability: {
-                    ...prev.availability,
+                    ...(prev.availability || {}),
                     [day]: { ...dayAvailability, [timeType]: value }
                 }
             };
@@ -336,7 +340,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
       return;
     }
     const uid = auth.currentUser?.uid;
-    if (!uid || uid !== worker.id) {
+    if (!uid || uid !== safeWorker.id) {
       onSave(formData);
       showToast(t('qr worker auth required'), 'error');
       return;
@@ -349,7 +353,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
     }
     try {
       const record: StoredPaymentQr = {
-        ownerId: worker.id,
+        ownerId: safeWorker.id,
         imageDataUrl: pendingQr.imageDataUrl,
         payload: pendingQr.payload,
         qrChecksum: 'valid',
@@ -359,7 +363,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
         updatedAt: new Date().toISOString(),
         updatedBy: uid,
       };
-      await saveWorkerPaymentQr(worker.id, record);
+      await saveWorkerPaymentQr(safeWorker.id, record);
       setExistingQr(record);
       onSave(formData);
     } catch (error: any) {
@@ -403,17 +407,17 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                 <div className="md:col-span-2">
                     <label className="block text-sm font-medium text-slate-600">{t('job specialties')}</label>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 p-4 bg-slate-50 rounded-lg mt-1">
-                        {JOB_TYPE_OPTIONS[formData.service].map(jobType => (
+                        {(JOB_TYPE_OPTIONS[formData.service] || []).map(jobType => (
                             <div key={jobType} className="flex items-center">
-                                <input type="checkbox" id={`jobType-${jobType}`} value={jobType} checked={formData.jobTypes.includes(jobType)} onChange={(e) => handleJobTypeChange(jobType, e.target.checked)} className="h-4 w-4 text-purple-600 border-slate-300 rounded focus:ring-purple-500" />
+                                <input type="checkbox" id={`jobType-${jobType}`} value={jobType} checked={asArray<string>(formData.jobTypes).includes(jobType)} onChange={(e) => handleJobTypeChange(jobType, e.target.checked)} className="h-4 w-4 text-purple-600 border-slate-300 rounded focus:ring-purple-500" />
                                 <label htmlFor={`jobType-${jobType}`} className="ml-2 block text-sm text-slate-800">{t(jobType)}</label>
                             </div>
                         ))}
                         {customJobTypes.map(jobType => (
                             <div key={jobType} className="flex items-center">
-                                <input type="checkbox" id={`custom-${jobType}`} value={jobType} checked={formData.jobTypes.includes(jobType)} onChange={(e) => handleJobTypeChange(jobType, e.target.checked)} className="h-4 w-4 text-purple-600 border-slate-300 rounded focus:ring-purple-500" />
+                                <input type="checkbox" id={`custom-${jobType}`} value={jobType} checked={asArray<string>(formData.jobTypes).includes(jobType)} onChange={(e) => handleJobTypeChange(jobType, e.target.checked)} className="h-4 w-4 text-purple-600 border-slate-300 rounded focus:ring-purple-500" />
                                 <label htmlFor={`custom-${jobType}`} className="ml-2 block text-sm text-slate-800 flex-1">{jobType}</label>
-                                <button type="button" onClick={() => { setCustomJobTypes(prev => prev.filter(j => j !== jobType)); setFormData(prev => ({ ...prev, jobTypes: prev.jobTypes.filter(j => j !== jobType) })); }} className="text-red-400 hover:text-red-600 text-xs ml-1">&times;</button>
+                                <button type="button" onClick={() => { setCustomJobTypes(prev => prev.filter(j => j !== jobType)); setFormData(prev => ({ ...prev, jobTypes: asArray<string>(prev.jobTypes).filter(j => j !== jobType) })); }} className="text-red-400 hover:text-red-600 text-xs ml-1">&times;</button>
                             </div>
                         ))}
                     </div>
@@ -428,7 +432,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                                     if (!customJobTypes.includes(newCustomJobType.trim())) {
                                         const newType = newCustomJobType.trim();
                                         setCustomJobTypes(prev => [...prev, newType]);
-                                        setFormData(prev => ({ ...prev, jobTypes: [...prev.jobTypes, newType] }));
+                                        setFormData(prev => ({ ...prev, jobTypes: [...asArray<string>(prev.jobTypes), newType] }));
                                     }
                                     setNewCustomJobType('');
                                 }
@@ -442,7 +446,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                                 if (newCustomJobType.trim() && !customJobTypes.includes(newCustomJobType.trim())) {
                                     const newType = newCustomJobType.trim();
                                     setCustomJobTypes(prev => [...prev, newType]);
-                                    setFormData(prev => ({ ...prev, jobTypes: [...prev.jobTypes, newType] }));
+                                    setFormData(prev => ({ ...prev, jobTypes: [...asArray<string>(prev.jobTypes), newType] }));
                                     setNewCustomJobType('');
                                 }
                             }}
@@ -498,8 +502,8 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                         disabled={!selectedCity}
                         onChange={e => {
                           const val = e.target.value;
-                          if (val && !formData.regions.includes(val)) {
-                            setFormData(prev => ({ ...prev, regions: [...prev.regions, val] }));
+                          if (val && !asArray<string>(formData.regions).includes(val)) {
+                            setFormData(prev => ({ ...prev, regions: [...asArray<string>(prev.regions), val] }));
                           }
                         }}
                         className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-purple-500 disabled:opacity-50"
@@ -529,8 +533,8 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                       <button
                         type="button"
                         onClick={() => {
-                          if (newRegion.trim() && !formData.regions.includes(newRegion.trim())) {
-                            setFormData(prev => ({ ...prev, regions: [...prev.regions, newRegion.trim()] }));
+                          if (newRegion.trim() && !asArray<string>(formData.regions).includes(newRegion.trim())) {
+                            setFormData(prev => ({ ...prev, regions: [...asArray<string>(prev.regions), newRegion.trim()] }));
                             setNewRegion('');
                           }
                         }}
@@ -538,7 +542,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                       >+</button>
                     </div>
                     <div className="flex flex-wrap gap-2 mt-2">
-                        {formData.regions.map(region => (<span key={region} className="flex items-center bg-purple-100 text-purple-800 text-sm font-medium px-3 py-1 rounded-full">{region}<button type="button" onClick={() => handleRemoveRegion(region)} className="ml-2" aria-label={t('remove region', { region })}>&times;</button></span>))}
+                        {asArray<string>(formData.regions).map(region => (<span key={region} className="flex items-center bg-purple-100 text-purple-800 text-sm font-medium px-3 py-1 rounded-full">{region}<button type="button" onClick={() => handleRemoveRegion(region)} className="ml-2" aria-label={t('remove region', { region })}>&times;</button></span>))}
                     </div>
                 </div>
 
@@ -605,13 +609,13 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
           <h2 className="text-xl font-bold text-slate-900 mb-4">Títulos y Certificados</h2>
           <p className="text-sm text-slate-500 mb-4">Sube tus títulos, diplomas o certificados de formación. Estos se mostrarán en tu perfil público y aumentarán la confianza de los clientes.</p>
           <div className="space-y-3">
-            {(formData as any).certificates?.map((url: string, i: number) => (
+            {asArray<string>(formData.certificates).map((url: string, i: number) => (
               <div key={i} className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg p-3">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-green-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                 <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm text-green-700 font-medium flex-1 truncate">Certificado {i + 1}</a>
                 <button
                   type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, certificates: (prev as any).certificates?.filter((_: any, idx: number) => idx !== i) }))}
+                  onClick={() => setFormData(prev => ({ ...prev, certificates: asArray<string>(prev.certificates).filter((_, idx) => idx !== i) }))}
                   className="text-red-500 hover:text-red-700 text-xs"
                 >
                   Eliminar
@@ -634,7 +638,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
                     const url = ev.target?.result as string;
                     setFormData(prev => ({
                       ...prev,
-                      certificates: [...((prev as any).certificates || []), url]
+                      certificates: [...asArray<string>(prev.certificates), url]
                     }));
                   };
                   reader.readAsDataURL(file);
@@ -649,7 +653,7 @@ const WorkerProfileEdit: React.FC<WorkerProfileEditProps> = ({ worker, onSave, o
             <h2 className="text-xl font-bold text-slate-900 mb-4">{t('weekly availability')}</h2>
             <div className="space-y-4">
                 {DAYS_OF_WEEK.map((day, index) => {
-                    const dayAvailability = formData.availability[day];
+                    const dayAvailability = formData.availability?.[day];
                     return (
                         <div key={day} className="grid grid-cols-1 md:grid-cols-3 items-center gap-4 p-3 bg-slate-50 rounded-lg">
                             <div className="flex items-center">

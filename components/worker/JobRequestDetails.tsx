@@ -80,7 +80,7 @@ const JobRequestDetails: React.FC<JobRequestDetailsProps> = ({ job, invoice, cli
                             <img src={client.avatarUrl} alt={client.name} className="w-12 h-12 rounded-full"/>
                             <div>
                                 <p className="font-bold text-black">{client.name}</p>
-                                <div className="flex items-center text-xs text-black"><StarRating rating={client.rating} /> <span className="ml-1">({(client.reviews || []).length})</span></div>
+                                <div className="flex items-center text-xs text-black"><StarRating rating={client.rating || 0} /> <span className="ml-1">({(client.reviews || []).length})</span></div>
                             </div>
                         </div>
                          <div className="mt-3 space-y-2">

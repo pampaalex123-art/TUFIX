@@ -50,7 +50,7 @@ const ReceiptModal: React.FC<ReceiptModalProps> = ({ invoice, clientName, worker
         <div className="mt-4">
             <h3 className="font-semibold mb-2 text-black">{t('summary')}:</h3>
             <div className="space-y-1 text-sm border-b pb-2">
-                {invoice.items.map((item, index) => (
+                {(invoice.items || []).map((item, index) => (
                     <div key={index} className="flex justify-between">
                         <span className="text-black">{item.description}</span>
                         <span className="text-black">{formatCurrency(item.amount, invoice.currency)}</span>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Header from './components/common/Header';
 import VideoSplash from './components/common/VideoSplash';
 import NotificationsScreen from './components/shared/NotificationsScreen';
@@ -38,6 +38,7 @@ import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } f
 import { getToken, onMessage } from 'firebase/messaging';
 import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, collection, arrayUnion } from 'firebase/firestore';
 import { documentIdOrNull, filtersForSession, incomingCallQuery, withDocumentId } from './utils/firestoreSafe';
+import { normalizeUser, normalizeWorker } from './utils/profileSafe';
 import {
   dashboardScreenForRole,
   isDualRoleAccount,
@@ -733,7 +734,8 @@ const AppInner: React.FC = () => {
   }, [view.screen, currentUser, userType]);
   
   const sessionFilters = filtersForSession(userType, currentUser?.id);
-  const [workers, setWorkers] = useFirestoreCollection<Worker>('workers', []);
+  const [workerRecords, setWorkers] = useFirestoreCollection<Worker>('workers', []);
+  const workers = useMemo(() => (workerRecords || []).map(normalizeWorker), [workerRecords]);
   const [jobRequests, setJobRequests] = useFirestoreCollection<JobRequest>(
     'jobRequests',
     DUMMY_JOB_REQUESTS,
@@ -741,7 +743,8 @@ const AppInner: React.FC = () => {
     sessionFilters.jobRequests.value,
     sessionFilters.jobRequests.queryType,
   );
-  const [users, setUsers] = useFirestoreCollection<User>('users', DUMMY_USERS);
+  const [userRecords, setUsers] = useFirestoreCollection<User>('users', DUMMY_USERS);
+  const users = useMemo(() => (userRecords || []).map(normalizeUser), [userRecords]);
   const [notifications, setNotifications] = useFirestoreCollection<AppNotification>(
     'notifications',
     DUMMY_NOTIFICATIONS,
@@ -852,8 +855,9 @@ const AppInner: React.FC = () => {
 
         // Sync profile data dynamically with local state and localStorage.
         // snapshot.id wins when the stored document body has no id.
-        const updatedUser = withDocumentId(data, snapshot.id) as (User | Worker) | null;
-        if (!updatedUser) return;
+        const rawUser = withDocumentId(data, snapshot.id) as (User | Worker) | null;
+        if (!rawUser) return;
+        const updatedUser = userType === 'worker' ? normalizeWorker(rawUser as Worker) : normalizeUser(rawUser as User);
         // The dual-role profile document stays userType 'admin'. That field
         // must not replace the explicit session role or fill one in while
         // ROLE_SELECTOR is still open.
@@ -1764,9 +1768,10 @@ const AppInner: React.FC = () => {
   };
 
   const handleViewParticipantProfile = (participant: User | Worker) => {
-    if ('service' in participant) {
-      // It's a Worker
-      setView({ screen: 'WORKER_PROFILE', worker: participant as Worker });
+    const knownWorker = workers.find(w => w.id === participant.id);
+    if (knownWorker || participant.userType === 'worker' || 'service' in participant) {
+      // It's a Worker. Older worker documents may omit `service`.
+      setView({ screen: 'WORKER_PROFILE', worker: (knownWorker || participant) as Worker });
     } else {
       // It's a User
       // If the current user is a worker, they might want to see the client profile.
@@ -2471,7 +2476,7 @@ const AppInner: React.FC = () => {
       case 'WORKER_PROFILE':
         const liveWorker = workers.find(w => w.id === view.worker.id) || view.worker;
         return <WorkerProfile 
-          worker={liveWorker} 
+          worker={normalizeWorker(liveWorker)} 
           onBack={() => setView({ screen: 'USER_DASHBOARD' })}
           onContact={handleContact}
           onBookNow={handleBookNow} 
@@ -2506,7 +2511,7 @@ const AppInner: React.FC = () => {
          />
       case 'WORKER_DASHBOARD':
         return <WorkerDashboard 
-          worker={currentUser as Worker} 
+          worker={normalizeWorker(currentUser as Worker)} 
           jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           invoices={invoices}
           onSelectJob={(job) => setView({ screen: 'JOB_DETAILS', job })}
@@ -2535,7 +2540,7 @@ const AppInner: React.FC = () => {
         />
       case 'WORKER_PROFILE_EDIT':
         return <WorkerProfileEdit
-            worker={currentUser as Worker}
+            worker={normalizeWorker(currentUser as Worker)}
             onSave={handleSaveWorkerProfile}
             onBack={() => setView({ screen: 'WORKER_DASHBOARD' })}
             t={t}
@@ -2543,7 +2548,7 @@ const AppInner: React.FC = () => {
         />
       case 'USER_PROFILE_EDIT':
         return <UserProfileEdit
-            user={currentUser as User}
+            user={normalizeUser(currentUser as User)}
             onSave={handleSaveUserProfile}
             onBack={() => setView({ screen: 'USER_DASHBOARD' })}
             t={t}
@@ -2647,7 +2652,7 @@ const AppInner: React.FC = () => {
       case 'ADMIN_CLIENT_PROFILE':
         const liveClient = users.find(u => u.id === view.user.id) || view.user;
         return <ClientProfileAdminView
-            user={liveClient}
+            user={normalizeUser(liveClient)}
             jobs={(jobRequests || []).filter(j => j.user.id === view.user.id)}
             workers={workers}
             messages={messages}
@@ -2659,7 +2664,7 @@ const AppInner: React.FC = () => {
       case 'ADMIN_WORKER_PROFILE':
         const liveAdminWorker = workers.find(w => w.id === view.worker.id) || view.worker;
         return <WorkerProfileAdminView
-            worker={liveAdminWorker}
+            worker={normalizeWorker(liveAdminWorker)}
             jobs={(jobRequests || []).filter(j => j.workerId === view.worker.id)}
             users={users}
             messages={messages}
@@ -2700,7 +2705,7 @@ const AppInner: React.FC = () => {
       }
       case 'EARNINGS':
         return <EarningsScreen
-          worker={currentUser as Worker}
+          worker={normalizeWorker(currentUser as Worker)}
           jobRequests={(jobRequests || []).filter(j => j.workerId === currentUser?.id || j.workerId === auth.currentUser?.uid)}
           invoices={invoices}
           onBack={() => setView({ screen: 'WORKER_DASHBOARD' })}
@@ -2788,7 +2793,7 @@ const AppInner: React.FC = () => {
         />
        case 'CLIENT_PROFILE_VIEW_BY_WORKER':
         return <ClientProfileForWorkerView
-            client={view.user}
+            client={normalizeUser(view.user)}
             onBack={() => setView({ screen: 'JOB_DETAILS', job: view.fromJob })}
             t={t}
         />

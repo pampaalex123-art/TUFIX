@@ -138,7 +138,7 @@ const PaymentQrUpload: React.FC<PaymentQrUploadProps> = ({ t, existing, disabled
           ) : (
             status.scannable && <p>{!status.expiry.present && status.expiry.readable === false ? t('qr expiry unreadable') : t('qr expiry not found')}</p>
           )}
-          {status.errors.map((code) => (
+          {(status.errors || []).map((code) => (
             <p key={code}>{errorLabel(code, t)}</p>
           ))}
         </div>

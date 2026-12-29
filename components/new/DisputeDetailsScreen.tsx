@@ -48,8 +48,8 @@ const DisputeDetailsScreen: React.FC<DisputeDetailsScreenProps> = ({ dispute, jo
             <div>
                 <h2 className="text-lg font-semibold text-black mb-2">{t('mediation history')}</h2>
                  <div className="space-y-4 max-h-80 overflow-y-auto p-4 bg-slate-50 rounded-lg">
-                    {dispute.messages.length === 0 && <p className="text-sm text-black">{t('no admin comment')}</p>}
-                    {dispute.messages.map(msg => {
+                    {(dispute.messages || []).length === 0 && <p className="text-sm text-black">{t('no admin comment')}</p>}
+                    {(dispute.messages || []).map(msg => {
                         const isAdmin = msg.senderId.startsWith('admin');
                         return (
                             <div key={msg.id} className={`flex items-start gap-3 ${isAdmin ? '' : 'justify-end'}`}>

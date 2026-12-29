@@ -85,7 +85,7 @@ const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> 
                         <div className="bg-slate-50 rounded-lg border">
                             <h2 className="text-xl font-bold p-4 border-b text-black">{t('mediation_chat')}</h2>
                             <div className="p-4 h-80 overflow-y-auto space-y-4" ref={messagesEndRef}>
-                                {dispute.messages.map(msg => (
+                                {(dispute.messages || []).map(msg => (
                                     <div key={msg.id} className="flex items-start gap-3">
                                         <div className="w-8 h-8 rounded-full bg-slate-600 flex items-center justify-center text-white font-bold flex-shrink-0 text-sm">A</div>
                                         <div className="p-3 rounded-lg bg-white border w-full">

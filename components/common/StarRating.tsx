@@ -7,7 +7,8 @@ interface StarRatingProps {
 
 const StarRating: React.FC<StarRatingProps> = ({ rating, totalStars = 5 }) => {
   // Clamp rating to prevent visual errors and invalid calculations like negative array lengths.
-  const clampedRating = Math.max(0, Math.min(rating, totalStars));
+  const numericRating = Number.isFinite(rating) ? rating : 0;
+  const clampedRating = Math.max(0, Math.min(numericRating, totalStars));
 
   const fullStars = Math.floor(clampedRating);
   // A half star exists if there's a decimal part and we haven't already filled all stars

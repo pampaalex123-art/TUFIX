@@ -60,7 +60,7 @@ const WorkerCard: React.FC<{
                         {t('jobs_completed_label', { count: jobsCompletedCount })}
                     </p>
                     <div className="flex items-center mt-1">
-                        <StarRating rating={worker.rating} />
+                        <StarRating rating={worker.rating || 0} />
                         <span className="text-[10px] sm:text-xs text-black ml-1 sm:ml-2">({(worker.reviews || []).length})</span>
                     </div>
                 </div>
