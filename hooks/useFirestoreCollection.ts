@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { db, auth } from '../firebase';
 import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
 import { buildFilteredQuery, documentIdOrNull } from '../utils/firestoreSafe';
@@ -65,7 +65,8 @@ export function useFirestoreCollection<T extends { id: string }>(
 ): [T[], (value: T[] | ((val: T[]) => T[])) => void] {
   const enabled = options?.enabled !== false;
   const persistWrites = options?.persistWrites !== false;
-  const onPermissionDenied = options?.onPermissionDenied;
+  const onPermissionDeniedRef = useRef(options?.onPermissionDenied);
+  onPermissionDeniedRef.current = options?.onPermissionDenied;
   const [data, setData] = useState<T[]>(initialValue);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [user, setUser] = useState(auth.currentUser);
@@ -111,7 +112,7 @@ export function useFirestoreCollection<T extends { id: string }>(
         // The listener is automatically detached by Firestore on permanent errors,
         // but we ensure we don't try to use stale data.
         setData([]);
-        onPermissionDenied?.();
+        onPermissionDeniedRef.current?.();
       }
       
       // We don't throw here to avoid crashing the component tree
@@ -122,7 +123,7 @@ export function useFirestoreCollection<T extends { id: string }>(
       console.log(`Unsubscribing from ${collectionName}`);
       unsubscribe();
     };
-  }, [collectionName, isAuthReady, user, filterFieldSerialized, filterValueSerialized, queryType, enabled, onPermissionDenied]);
+  }, [collectionName, isAuthReady, user, filterFieldSerialized, filterValueSerialized, queryType, enabled]);
 
   const setValue = useCallback((value: T[] | ((val: T[]) => T[])) => {
     if (!persistWrites) {

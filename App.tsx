@@ -37,7 +37,7 @@ import { nextDisputeFundState } from './lib/payments/disputeFunds';
 import type { NotificationTemplateId } from './utils/notificationTemplates';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { getToken, onMessage } from 'firebase/messaging';
-import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, getDocs, collection, arrayUnion, query, limit } from 'firebase/firestore';
+import { doc, updateDoc, setDoc, onSnapshot, deleteDoc, getDoc, getDocs, collection, arrayUnion, query, limit, writeBatch } from 'firebase/firestore';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { documentIdOrNull, filtersForSession, incomingCallQuery, withDocumentId } from './utils/firestoreSafe';
 import { normalizeUser, normalizeWorker } from './utils/profileSafe';
@@ -79,6 +79,7 @@ import {
   paymentReleasesExactAddress,
   publicProfileToUser,
   publicProfileToWorker,
+  jobStillHasLegacyAddress,
   sanitizeJobForViewer,
   stripSecretFields,
   toJobClientSnapshot,
@@ -811,10 +812,23 @@ const AppInner: React.FC = () => {
     sessionFilters.jobRequests.queryType,
     { persistWrites: false },
   );
+  const [invoices, setInvoices] = useFirestoreCollection<Invoice>(
+    'invoices',
+    [],
+    sessionFilters.invoices.field,
+    sessionFilters.invoices.value,
+    sessionFilters.invoices.queryType,
+  );
   const jobRequests = useMemo(() => {
     const viewer = isAdminSession ? 'admin' : userType === 'worker' ? 'worker' : 'client';
-    return (jobRequestRecords || []).map((job) => sanitizeJobForViewer(job, viewer));
-  }, [jobRequestRecords, isAdminSession, userType]);
+    return (jobRequestRecords || []).map((job) => {
+      const invoice = invoices.find((item) => item.jobId === job.id || item.id === job.invoiceId);
+      const revealLegacyAddress = viewer === 'worker'
+        && paymentReleasesExactAddress(invoice?.status)
+        && jobStillHasLegacyAddress(job);
+      return sanitizeJobForViewer(job, viewer, { revealLegacyAddress });
+    });
+  }, [jobRequestRecords, invoices, isAdminSession, userType]);
   const [userRecords, setUsers] = useFirestoreCollection<User>(
     'users',
     DUMMY_USERS,
@@ -839,16 +853,14 @@ const AppInner: React.FC = () => {
   const [exactJobLocations, setExactJobLocations] = useState<Record<string, { location: string; coordinates?: { lat: number; lng: number } }>>({});
 
   useEffect(() => {
-    if (!authIdentity || isAdminSession) {
-      setLegacyDirectoryReadable(true);
-      return;
-    }
+    setLegacyDirectoryReadable(true);
+    if (!authIdentity || isAdminSession) return;
     let cancelled = false;
     getDocs(query(collection(db, 'workers'), limit(1)))
       .then(() => { if (!cancelled) setLegacyDirectoryReadable(true); })
       .catch(() => { if (!cancelled) setLegacyDirectoryReadable(false); });
     return () => { cancelled = true; };
-  }, [authIdentity, isAdminSession]);
+  }, [authIdentity?.uid, isAdminSession]);
   const [notifications, setNotifications] = useFirestoreCollection<AppNotification>(
     'notifications',
     DUMMY_NOTIFICATIONS,
@@ -863,13 +875,6 @@ const AppInner: React.FC = () => {
     sessionFilters.messages.field,
     sessionFilters.messages.value,
     sessionFilters.messages.queryType,
-  );
-  const [invoices, setInvoices] = useFirestoreCollection<Invoice>(
-    'invoices',
-    [],
-    sessionFilters.invoices.field,
-    sessionFilters.invoices.value,
-    sessionFilters.invoices.queryType,
   );
   const [transactions, setTransactions] = useFirestoreCollection<Transaction>(
     'transactions',
@@ -898,7 +903,7 @@ const AppInner: React.FC = () => {
         const invoice = invoices.find((item) => item.jobId === job.id || item.id === job.invoiceId);
         const canReadExact = isAdminSession
           || userType === 'user'
-          || paymentReleasesExactAddress(invoice?.status, invoice?.boliviaPaymentStatus);
+          || paymentReleasesExactAddress(invoice?.status);
         if (!canReadExact) continue;
         try {
           const snap = await getDoc(doc(db, 'jobLocations', job.id));
@@ -1178,6 +1183,7 @@ const AppInner: React.FC = () => {
       sessionRole: userType,
       screen: view.screen,
       profileUserType: currentUser?.userType ?? null,
+      verificationStatus: (currentUser as Worker | null)?.verificationStatus ?? null,
     });
     if (!next || next === view.screen) return;
     if (next === 'ROLE_SELECTOR') {
@@ -1187,6 +1193,7 @@ const AppInner: React.FC = () => {
     if (next === 'AUTH') setView({ screen: 'AUTH' });
     else if (next === 'USER_DASHBOARD') setView({ screen: 'USER_DASHBOARD' });
     else if (next === 'WORKER_DASHBOARD') setView({ screen: 'WORKER_DASHBOARD' });
+    else if (next === 'VERIFICATION_PENDING') setView({ screen: 'VERIFICATION_PENDING' });
     else setView({ screen: 'ADMIN_DASHBOARD' });
   }, [currentUser, userType]);
   
@@ -1523,11 +1530,13 @@ const AppInner: React.FC = () => {
       }
       return w;
     }));
-    void patchPrivateProfile('workers', workerId, { idPhotoUrl, selfiePhotoUrl }).catch((error) => {
+    void patchPrivateProfile('workers', workerId, { idPhotoUrl, selfiePhotoUrl }).then(() => {
+      void sendNotification({ template: 'worker_verification_submitted', recipientId: currentAdminId, entityId: workerId });
+      setView({ screen: 'VERIFICATION_PENDING' });
+    }).catch((error) => {
       console.error('Failed to save verification photos:', error);
+      showToast(t('verification photos save failed'), 'error');
     });
-    void sendNotification({ template: 'worker_verification_submitted', recipientId: currentAdminId, entityId: workerId });
-    setView({ screen: 'VERIFICATION_PENDING' });
   };
 
   const handleApproveWorker = (workerId: string) => {
@@ -1555,20 +1564,19 @@ const AppInner: React.FC = () => {
       verificationStatus: 'approved',
       approvalDate: approvalTimestamp,
       adminApproverId: adminId,
+    }).then(() => {
+      void sendNotification({ template: 'worker_approved', recipientId: workerId, entityId: workerId });
+      if (approvedWorkerForSpreadsheet) {
+          showToast(t('account has been approved', {name: approvedWorkerForSpreadsheet.name}), 'success');
+          updateSpreadsheetVerificationStatus(approvedWorkerForSpreadsheet).catch(error => {
+              console.error("Failed to update spreadsheet for approved worker:", error);
+          });
+      }
+      setView({ screen: 'ADMIN_DASHBOARD' });
     }).catch((error) => {
       console.error('Failed to approve worker:', error);
+      showToast(t('worker approval save failed'), 'error');
     });
-
-    void sendNotification({ template: 'worker_approved', recipientId: workerId, entityId: workerId });
-    
-    if (approvedWorkerForSpreadsheet) {
-        showToast(t('account has been approved', {name: approvedWorkerForSpreadsheet.name}), 'success');
-        updateSpreadsheetVerificationStatus(approvedWorkerForSpreadsheet).catch(error => {
-            console.error("Failed to update spreadsheet for approved worker:", error);
-        });
-    }
-
-    setView({ screen: 'ADMIN_DASHBOARD' });
   };
 
   const handleDeclineWorker = (workerId: string, reason: string) => {
@@ -1598,20 +1606,19 @@ const AppInner: React.FC = () => {
       declineReason: reason,
       approvalDate: decisionTimestamp,
       adminApproverId: adminId,
+    }).then(() => {
+      void sendNotification({ template: 'worker_declined', recipientId: workerId, entityId: workerId, detail: reason });
+      if (declinedWorkerForSpreadsheet) {
+          showToast(t('account has been declined', {name: declinedWorkerForSpreadsheet.name}), 'warning');
+          updateSpreadsheetVerificationStatus(declinedWorkerForSpreadsheet).catch(error => {
+              console.error("Failed to update spreadsheet for declined worker:", error);
+          });
+      }
+      setView({ screen: 'ADMIN_DASHBOARD' });
     }).catch((error) => {
       console.error('Failed to decline worker:', error);
+      showToast(t('worker decline save failed'), 'error');
     });
-
-    void sendNotification({ template: 'worker_declined', recipientId: workerId, entityId: workerId, detail: reason });
-    
-    if (declinedWorkerForSpreadsheet) {
-        showToast(t('account has been declined', {name: declinedWorkerForSpreadsheet.name}), 'warning');
-        updateSpreadsheetVerificationStatus(declinedWorkerForSpreadsheet).catch(error => {
-            console.error("Failed to update spreadsheet for declined worker:", error);
-        });
-    }
-
-    setView({ screen: 'ADMIN_DASHBOARD' });
   };
 
 
@@ -1647,24 +1654,33 @@ const AppInner: React.FC = () => {
     };
     setJobRequests(prev => [newJob, ...prev]);
     try {
-      await setDoc(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify(newJob)));
+      const locationDoc = jobLocationDoc({
+        jobId: newJob.id,
+        clientId: clientSnapshot.id,
+        workerId: details.worker.id,
+        location: details.location,
+        coordinates: details.coordinates,
+      });
       try {
-        await setDoc(doc(db, 'jobLocations', newJob.id), jobLocationDoc({
-          jobId: newJob.id,
-          clientId: clientSnapshot.id,
-          workerId: details.worker.id,
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify(newJob)));
+        batch.set(doc(db, 'jobLocations', newJob.id), locationDoc);
+        await batch.commit();
+      } catch (locationError) {
+        // Current published rules have no jobLocations collection. Keep the address
+        // on the job so the booking is not saved without it. After prelock rules,
+        // the atomic write above stores the exact address separately.
+        console.warn('Atomic job location write failed; saving the address on the job for the current rules.', locationError);
+        await setDoc(doc(db, 'jobRequests', newJob.id), JSON.parse(JSON.stringify({
+          ...newJob,
           location: details.location,
           coordinates: details.coordinates,
-        }));
-      } catch (locationError) {
-        // Exact address stays off the job document. Until jobLocations is allowed,
-        // the client keeps it in local state for this session only.
-        console.warn('Exact job location document was not saved.', locationError);
-        setExactJobLocations(prev => ({
-          ...prev,
-          [newJob.id]: { location: details.location, coordinates: details.coordinates },
-        }));
+        })));
       }
+      setExactJobLocations(prev => ({
+        ...prev,
+        [newJob.id]: { location: details.location, coordinates: details.coordinates },
+      }));
       void sendNotification({ template: 'new_job', recipientId: details.worker.id, jobId: newJob.id });
       setView({ screen: 'MY_JOBS' });
       showToast(t('booking request submitted successfully'), 'success');
@@ -1770,13 +1786,14 @@ const AppInner: React.FC = () => {
     setJobRequests(prev => prev.map(j => 
       j.id === jobId ? { ...j, status: 'cancelled', cancellationReason: reason } : j
     ));
-    void updateDoc(doc(db, 'jobRequests', jobId), { status: 'cancelled', cancellationReason: reason }).catch((error) => {
+    void updateDoc(doc(db, 'jobRequests', jobId), { status: 'cancelled', cancellationReason: reason }).then(() => {
+      const recipientId = userType === 'user' ? job.workerId : job.user.id;
+      void sendNotification({ template: 'job_cancelled', recipientId, jobId: job.id });
+    }).catch((error) => {
       console.error('Failed to cancel job:', error);
+      setJobRequests(prev => prev.map(j => j.id === jobId ? job : j));
+      showToast(t('job cancel save failed'), 'error');
     });
-
-    // Notify the other party
-    const recipientId = userType === 'user' ? job.workerId : job.user.id;
-    void sendNotification({ template: 'job_cancelled', recipientId, jobId: job.id });
   };
   
   const handleUpdateJobStatus = async (jobId: string, status: JobRequest['status']) => {
@@ -2149,7 +2166,12 @@ const AppInner: React.FC = () => {
       }), { merge: true });
       await updateDoc(doc(db, 'jobRequests', jobId), { location: approximateJobArea(location) });
     } catch (error) {
-      console.error("Failed to update job location", error);
+      try {
+        await updateDoc(doc(db, 'jobRequests', jobId), { location, coordinates });
+      } catch (fallbackError) {
+        console.error("Failed to update job location", fallbackError || error);
+        showToast(t('job location save failed'), 'error');
+      }
     }
   };
 
@@ -2373,24 +2395,32 @@ const AppInner: React.FC = () => {
   const handleBackfillPublicProfiles = async () => {
     if (userType !== 'admin') return;
     let written = 0;
-    let skipped = 0;
-    try {
-      for (const user of users) {
-        if (!user.id) { skipped += 1; continue; }
+    let failed = 0;
+    for (const user of users) {
+      if (!user.id) { failed += 1; continue; }
+      try {
         await writePublicProfile(user.id, user as unknown as Record<string, unknown>, 'user', { required: true });
         written += 1;
+      } catch (error) {
+        failed += 1;
+        console.error('Public client profile backfill failed for one record:', error);
       }
-      for (const worker of workers) {
-        if (!worker.id) { skipped += 1; continue; }
+    }
+    for (const worker of workers) {
+      if (!worker.id) { failed += 1; continue; }
+      try {
         await writePublicProfile(worker.id, worker as unknown as Record<string, unknown>, 'worker', { required: true });
         written += 1;
+      } catch (error) {
+        failed += 1;
+        console.error('Public worker profile backfill failed for one record:', error);
       }
-      showToast(t('public profile backfill done', { count: written }), 'success');
-    } catch (error) {
-      console.error('Public profile backfill failed:', error);
-      showToast(t('public profile backfill failed'), 'error');
     }
-    void skipped;
+    if (failed > 0) {
+      showToast(t('public profile backfill partial', { count: written, failed }), 'error');
+      return;
+    }
+    showToast(t('public profile backfill done', { count: written }), 'success');
   };
 
   const handleSaveTerms = async (newContent: string) => {
@@ -2438,6 +2468,7 @@ const AppInner: React.FC = () => {
           console.warn('User not found in Auth/Firestore during delete, cleaning up UI/Firestore locally');
           try {
             await deleteDoc(doc(db, 'users', userToDelete.id));
+            await deleteDoc(doc(db, 'publicProfiles', userToDelete.id));
           } catch (e) {
             console.error('Failed client-side delete doc fallback:', e);
           }
@@ -2488,6 +2519,7 @@ const AppInner: React.FC = () => {
           console.warn('Worker not found in Auth/Firestore during delete, cleaning up UI/Firestore locally');
           try {
             await deleteDoc(doc(db, 'workers', workerToDelete.id));
+            await deleteDoc(doc(db, 'publicWorkerProfiles', workerToDelete.id));
           } catch (e) {
             console.error('Failed client-side delete doc fallback:', e);
           }
@@ -2509,18 +2541,7 @@ const AppInner: React.FC = () => {
   };
 
   const handleClearAllData = async () => {
-    // Keep the current admin user if they are in the users or workers list
-    const adminInUsers = users.find(u => u.id === currentUser?.id);
-    const adminInWorkers = workers.find(w => w.id === currentUser?.id);
-    
-    setUsers(adminInUsers ? [adminInUsers] : []);
-    setWorkers(adminInWorkers ? [adminInWorkers] : []);
-    setJobRequests([]);
-    setNotifications([]);
-    setMessages([]);
-    setInvoices([]);
-    setTransactions([]);
-    setDisputes([]);
+    showAlert(t('clear all data disabled'));
   };
 
   const formatDuration = (sec: number) => {

@@ -34,7 +34,7 @@ export async function writePublicProfile(
 ) {
   const publicProfile = toPublicProfile({ ...data, id: uid }, kind);
   try {
-    await setDoc(doc(db, publicCollectionFor(kind), uid), publicProfile, { merge: true });
+    await setDoc(doc(db, publicCollectionFor(kind), uid), publicProfile);
   } catch (error) {
     // Current published rules deny the public directory. The private write already succeeded.
     if (options?.required) throw error;

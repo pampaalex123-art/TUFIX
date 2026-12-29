@@ -44,10 +44,14 @@ async function seed(env: RulesTestEnvironment) {
       email: 'luis@example.com',
       userType: 'worker',
       verificationStatus: 'pending',
-      rating: 3,
+      rating: 0,
       reviews: [],
-      certificates: [],
       password: 'legacy-secret',
+      paymentMethods: { cardNumber: '4111111111111111', cardExpiry: '12/30' },
+    });
+    await setDoc(doc(db, 'workers', 'sparse-1'), {
+      name: 'Sparse',
+      userType: 'worker',
     });
     await setDoc(doc(db, 'workers', 'dual-1'), {
       name: 'Admin Worker',
@@ -125,6 +129,7 @@ async function runRuleset(rulesFile: string, locked: boolean) {
     const workerDb = env.authenticatedContext('worker-1').firestore();
     const dualDb = env.authenticatedContext('dual-1').firestore();
     const otherDb = env.authenticatedContext('other-1').firestore();
+    const sparseDb = env.authenticatedContext('sparse-1').firestore();
     const adminDb = env.authenticatedContext('admin-1', { admin: true }).firestore();
 
     await assertSucceeds(getDoc(doc(clientDb, 'users', 'client-1')));
@@ -162,9 +167,39 @@ async function runRuleset(rulesFile: string, locked: boolean) {
       name: 'Luis Nuevo',
       userType: 'worker',
       verificationStatus: 'pending',
-      rating: 3,
+      rating: 0,
       reviews: [],
-      certificates: [],
+    }));
+    await assertSucceeds(setDoc(doc(sparseDb, 'publicWorkerProfiles', 'sparse-1'), {
+      id: 'sparse-1',
+      name: 'Sparse',
+      userType: 'worker',
+    }));
+    await assertSucceeds(setDoc(doc(adminDb, 'publicWorkerProfiles', 'worker-1'), {
+      id: 'worker-1',
+      name: 'Luis',
+      userType: 'worker',
+      verificationStatus: 'pending',
+      rating: 0,
+      reviews: [],
+    }));
+    await assertFails(updateDoc(doc(workerDb, 'workers', 'worker-1'), {
+      paymentMethods: { cardNumber: '4000000000000002', cardExpiry: '12/30' },
+    }));
+    await assertSucceeds(updateDoc(doc(workerDb, 'workers', 'worker-1'), {
+      name: 'Luis',
+      paymentMethods: { cardNumber: '4111111111111111', cardExpiry: '12/30' },
+    }));
+    await assertFails(setDoc(doc(workerDb, 'invoices', 'inv-forged'), {
+      jobId: 'job-1',
+      userId: 'client-1',
+      workerId: 'worker-1',
+      status: 'pending',
+      boliviaPaymentStatus: 'verified',
+      subtotal: 10,
+      platformFee: 0,
+      total: 10,
+      currency: 'BOB',
     }));
     await assertFails(setDoc(doc(otherDb, 'publicWorkerProfiles', 'other-1'), {
       id: 'other-1',
@@ -228,15 +263,7 @@ async function runRuleset(rulesFile: string, locked: boolean) {
         boliviaPaymentStatus: 'verified',
       });
     });
-    await assertSucceeds(getDoc(doc(workerDb, 'jobLocations', 'job-1')));
-
-    await env.withSecurityRulesDisabled(async (context) => {
-      await updateDoc(doc(context.firestore(), 'invoices', 'inv-1'), {
-        status: 'partially_refunded',
-        boliviaPaymentStatus: 'verified',
-      });
-    });
-    await assertSucceeds(getDoc(doc(workerDb, 'jobLocations', 'job-1')));
+    await assertFails(getDoc(doc(workerDb, 'jobLocations', 'job-1')));
 
     await assertSucceeds(setDoc(doc(adminDb, 'adminAuditLogs', 'log-1'), {
       adminId: 'admin-1',

@@ -1085,7 +1085,14 @@ const translations: Record<Language, Record<string, string>> = {
         "public profile backfill done": "Public profiles updated: {count}",
         "public profile backfill failed": "Could not backfill public profiles. Publish the publicProfiles rules first.",
         "chat video uploads disabled": "Chat video uploads are turned off until private storage is ready. Existing videos stay in the conversation.",
-        "chat video too large": "That video is too large. Choose a video under 10 MB."
+        "chat video too large": "That video is too large. Choose a video under 10 MB.",
+        "verification photos save failed": "Could not save the verification photos. Try again.",
+        "worker approval save failed": "Could not approve this worker. Try again.",
+        "worker decline save failed": "Could not decline this worker. Try again.",
+        "job cancel save failed": "Could not cancel the job. Try again.",
+        "job location save failed": "Could not save the job address. Try again.",
+        "clear all data disabled": "Clearing all data is disabled.",
+        "public profile backfill partial": "Public profiles updated: {count}. Failed: {failed}."
     },
     es: {
         "user_login": "Inicia sesión para encontrar a tu trabajador",
@@ -2560,7 +2567,14 @@ const translations: Record<Language, Record<string, string>> = {
         "public profile backfill done": "Perfiles públicos actualizados: {count}",
         "public profile backfill failed": "No se pudieron completar los perfiles públicos. Publique primero las reglas del directorio público.",
         "chat video uploads disabled": "La subida de videos al chat está apagada hasta que el almacenamiento privado esté listo. Los videos existentes siguen en la conversación.",
-        "chat video too large": "Ese video es demasiado grande. Elegí un video de menos de 10 MB."
+        "chat video too large": "Ese video es demasiado grande. Elija un video de menos de 10 MB.",
+        "verification photos save failed": "No se pudieron guardar las fotos de verificación. Intente de nuevo.",
+        "worker approval save failed": "No se pudo aprobar a este trabajador. Intente de nuevo.",
+        "worker decline save failed": "No se pudo rechazar a este trabajador. Intente de nuevo.",
+        "job cancel save failed": "No se pudo cancelar el trabajo. Intente de nuevo.",
+        "job location save failed": "No se pudo guardar la dirección del trabajo. Intente de nuevo.",
+        "clear all data disabled": "Borrar todos los datos está desactivado.",
+        "public profile backfill partial": "Perfiles públicos actualizados: {count}. Fallidos: {failed}."
     }
 };
 

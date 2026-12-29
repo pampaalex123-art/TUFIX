@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { sanitizeSessionCache } from '../utils/privacy';
 
 // A helper function to safely parse JSON
@@ -32,6 +32,8 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
   }, [initialValue, key]);
 
   const [storedValue, setStoredValue] = useState<T>(readValue);
+  const storedValueRef = useRef(storedValue);
+  storedValueRef.current = storedValue;
 
   const setValue = (value: T | ((val: T) => T)) => {
     if (typeof window === 'undefined') {
@@ -41,10 +43,11 @@ export function useLocalStorage<T>(key: string, initialValue: T): [T, (value: T 
     }
 
     try {
-      const valueToStore = value instanceof Function ? value(storedValue) : value;
+      const valueToStore = value instanceof Function ? value(storedValueRef.current) : value;
       const persisted = key === 'currentUser_v5' && valueToStore && typeof valueToStore === 'object'
         ? sanitizeSessionCache(valueToStore)
         : valueToStore;
+      storedValueRef.current = valueToStore;
       setStoredValue(valueToStore);
       window.localStorage.setItem(key, JSON.stringify(persisted));
     } catch (error) {

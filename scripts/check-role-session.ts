@@ -24,6 +24,7 @@ function route(input: {
   sessionRole?: string | null;
   screen: string;
   profileUserType?: string | null;
+  verificationStatus?: string | null;
 }) {
   return nextScreenForSession(input);
 }
@@ -126,8 +127,8 @@ function main() {
       sessionRole: 'user',
       screen: 'MY_JOBS',
       profileUserType: ADMIN_PROFILE,
-    }) === 'USER_DASHBOARD',
-    'a client session snapshot returns to the client home, not admin',
+    }) === null,
+    'a client session snapshot stays on the current screen, not admin',
   );
   assert(
     route({
@@ -159,8 +160,8 @@ function main() {
       sessionRole: 'worker',
       screen: 'JOB_DETAILS',
       profileUserType: ADMIN_PROFILE,
-    }) === 'WORKER_DASHBOARD',
-    'a worker session snapshot returns to the worker home, not admin',
+    }) === null,
+    'a worker session snapshot stays on the current screen, not admin',
   );
 
   // --- Reload before a choice ---
@@ -242,8 +243,8 @@ function main() {
       sessionRole: 'user',
       screen: 'MY_JOBS',
       profileUserType: 'user',
-    }) === 'USER_DASHBOARD',
-    'regular client snapshot still returns to the client home',
+    }) === null,
+    'regular client snapshot stays on the current inner screen',
   );
   assert(
     route({
@@ -254,6 +255,28 @@ function main() {
       profileUserType: 'worker',
     }) === 'WORKER_DASHBOARD',
     'regular worker still opens the worker dashboard',
+  );
+  assert(
+    route({
+      hasUser: true,
+      email: 'pro@example.com',
+      sessionRole: 'worker',
+      screen: 'AUTH',
+      profileUserType: 'worker',
+      verificationStatus: 'pending',
+    }) === 'VERIFICATION_PENDING',
+    'a pending worker reload does not open the worker dashboard',
+  );
+  assert(
+    route({
+      hasUser: true,
+      email: 'pro@example.com',
+      sessionRole: 'worker',
+      screen: 'WORKER_VERIFICATION',
+      profileUserType: 'worker',
+      verificationStatus: 'pending',
+    }) === null,
+    'a pending worker stays on the verification screen',
   );
   assert(
     route({

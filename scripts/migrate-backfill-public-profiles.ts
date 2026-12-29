@@ -21,31 +21,39 @@ async function main() {
   const workers = await db.collection('workers').get();
   let wouldWrite = 0;
   let written = 0;
+  let failed = 0;
 
   for (const snap of users.docs) {
     wouldWrite += 1;
     if (apply) {
-      await db.collection('publicProfiles').doc(snap.id).set(
-        toPublicProfile({ ...snap.data(), id: snap.id }, 'user'),
-        { merge: true },
-      );
-      written += 1;
+      try {
+        await db.collection('publicProfiles').doc(snap.id).set(
+          toPublicProfile({ ...snap.data(), id: snap.id }, 'user'),
+        );
+        written += 1;
+      } catch {
+        failed += 1;
+      }
     }
   }
   for (const snap of workers.docs) {
     wouldWrite += 1;
     if (apply) {
-      await db.collection('publicWorkerProfiles').doc(snap.id).set(
-        toPublicProfile({ ...snap.data(), id: snap.id }, 'worker'),
-        { merge: true },
-      );
-      written += 1;
+      try {
+        await db.collection('publicWorkerProfiles').doc(snap.id).set(
+          toPublicProfile({ ...snap.data(), id: snap.id }, 'worker'),
+        );
+        written += 1;
+      } catch {
+        failed += 1;
+      }
     }
   }
 
   console.log(`users scanned: ${users.size}`);
   console.log(`workers scanned: ${workers.size}`);
   console.log(`public profiles ${apply ? 'written' : 'that would be written'}: ${apply ? written : wouldWrite}`);
+  if (apply) console.log(`public profiles skipped after a failed write: ${failed}`);
 }
 
 main().catch((error) => {

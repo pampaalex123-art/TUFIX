@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CHAT_VIDEO_UPLOADS_ENABLED,
   approximateJobArea,
+  coarsePublicLocation,
   paymentReleasesExactAddress,
   preservePrivateProfileFields,
   privateProfileWrite,
@@ -45,6 +46,9 @@ function checkHelpers() {
   }, 'worker');
   assert(!('email' in publicWorker) && !('password' in publicWorker) && !('idNumber' in publicWorker), 'public worker omits private fields');
   assert(publicWorker.location === 'La Paz', 'street addresses are reduced to a coarse public location');
+  assert(!('certificates' in publicWorker), 'a signup without certificates does not invent an empty certificates list');
+  assert(coarsePublicLocation('Sopocachi, La Paz, Bolivia | Notes: gate code') === 'Sopocachi, La Paz', 'map results keep neighborhood and city and drop notes');
+  assert(coarsePublicLocation('Calle Comercio') === '', 'a street without a city is not published');
 
   const snapshot = toJobClientSnapshot({
     id: 'c1',
@@ -66,7 +70,7 @@ function checkHelpers() {
   const workerView = sanitizeJobForViewer(job, 'worker');
   assert(!('password' in (workerView.user as unknown as Record<string, unknown>)), 'worker job view drops nested password');
   assert(workerView.coordinates === undefined, 'worker job view drops exact coordinates before overlay');
-  assert(approximateJobArea('Av. 100, Sopocachi') === 'Sopocachi', 'job area keeps the city-like suffix');
+  assert(approximateJobArea('Av. 100, Sopocachi') === 'Sopocachi', 'job area keeps the neighborhood or city');
   const coarse = toPublicProfile({
     id: 'w1',
     name: 'Luis',
@@ -81,9 +85,9 @@ function checkHelpers() {
   );
   assert((preserved.paymentMethods as { qr?: boolean }).qr === true, 'a trimmed save cannot wipe payout methods');
   assert(preserved.idPhotoUrl === 'data:image/png;base64,abc', 'a trimmed save cannot wipe KYC photos');
-  assert(paymentReleasesExactAddress('partially_refunded'), 'post-payment dispute states still unlock the address');
-  assert(paymentReleasesExactAddress('pending', 'verified'), 'verified Bolivia payment unlocks the address');
-  assert(!paymentReleasesExactAddress('pending', 'pending_verification'), 'unverified payment keeps the address locked');
+  assert(paymentReleasesExactAddress('held') && paymentReleasesExactAddress('released'), 'held or released invoices unlock the address');
+  assert(!paymentReleasesExactAddress('partially_refunded'), 'refund states do not unlock the address');
+  assert(!paymentReleasesExactAddress('pending'), 'unverified payment keeps the address locked');
 
   const cache = sanitizeSessionCache({
     id: 'c1',
@@ -125,6 +129,10 @@ function checkSource() {
   assert(!app.includes('falling back to the job record'), 'job writes never copy the exact address back onto the job');
   assert(app.includes('publicWorkerProfiles'), 'the app reads worker public profiles from their own collection');
   assert(source('scripts/migrate-purge-passwords.ts').includes('FIREBASE_SERVICE_ACCOUNT'), 'password purge is a CLI script');
+  assert(source('scripts/migrate-existing-jobs.ts').includes('dry-run'), 'existing job migration is dry-run by default');
+  assert(source('scripts/migrate-purge-passwords.ts').includes('--clear-card-secrets'), 'card cleanup is a separate opt-in');
+  assert(app.includes('writeBatch'), 'bookings save the job and address together when rules allow');
+  assert(!app.includes('setJobRequests([])'), 'clear-all no longer deletes local collections');
   assert(!source('components/admin/AdminDashboard.tsx').includes('migrate-purge-passwords'), 'admin UI does not run the password purge');
   assert(app.includes('toJobClientSnapshot'), 'new jobs store a slim client snapshot');
   assert(app.includes('writePrivateProfile'), 'profile saves go through the secret-stripping writer');

@@ -91,16 +91,34 @@ export function profileHasStoredSecrets(record: unknown): boolean {
   return false;
 }
 
+const STREET_HINT = /\d|(?:^|\s)(?:calle|avenida|av\.?|jr\.?|pasaje|edificio|nro\.?|número|#|piso|depto|departamento)\b/i;
+const NOTE_HINT = /\|\s*notes?:.*$/i;
+const COUNTRY_ONLY = /^(bolivia|argentina)$/i;
+
+function stripLocationNotes(location: string): string {
+  return location.replace(NOTE_HINT, '').replace(/\s+/g, ' ').trim();
+}
+
+function looksLikeStreet(part: string): boolean {
+  return STREET_HINT.test(part);
+}
+
+/** Neighborhood plus city when that can be told apart from a street. Otherwise empty. */
 export function coarsePublicLocation(location: unknown): string {
   if (typeof location !== 'string') return '';
-  const trimmed = location.trim();
+  const trimmed = stripLocationNotes(location);
   if (!trimmed) return '';
-  if (/\d/.test(trimmed)) {
-    const parts = trimmed.split(',').map((part) => part.trim()).filter(Boolean);
-    if (parts.length >= 2) return parts[parts.length - 1];
-    return '';
+  const parts = trimmed.split(',').map((part) => part.trim()).filter(Boolean);
+  const safeParts = parts.filter((part) => !looksLikeStreet(part) && !/^notes?:/i.test(part));
+  if (safeParts.length === 0) return '';
+  if (safeParts.length === 1) {
+    return COUNTRY_ONLY.test(safeParts[0]) ? '' : safeParts[0];
   }
-  return trimmed;
+  const withoutCountry = COUNTRY_ONLY.test(safeParts[safeParts.length - 1])
+    ? safeParts.slice(0, -1)
+    : safeParts;
+  if (withoutCountry.length === 0) return '';
+  return withoutCountry.slice(-2).join(', ');
 }
 
 export function coarsenCoordinates(value: unknown): Coordinates | undefined {
@@ -121,6 +139,10 @@ export function approximateJobArea(location: unknown): string {
   return '';
 }
 
+function copyIfPresent(target: AnyRecord, source: AnyRecord, key: string) {
+  if (source[key] !== undefined) target[key] = source[key];
+}
+
 export function toPublicProfile(record: AnyRecord, kind: 'user' | 'worker'): AnyRecord {
   const source = stripSecretFields(record);
   const publicProfile: AnyRecord = {
@@ -128,32 +150,28 @@ export function toPublicProfile(record: AnyRecord, kind: 'user' | 'worker'): Any
     name: typeof source.name === 'string' ? source.name : '',
     avatarUrl: typeof source.avatarUrl === 'string' ? source.avatarUrl : '',
     userType: kind === 'worker' ? 'worker' : 'user',
-    rating: typeof source.rating === 'number' ? source.rating : 0,
-    reviews: Array.isArray(source.reviews) ? source.reviews : [],
   };
 
+  copyIfPresent(publicProfile, source, 'rating');
+  copyIfPresent(publicProfile, source, 'reviews');
   if (source.country === 'argentina' || source.country === 'bolivia') {
     publicProfile.country = source.country;
   }
   if (typeof source.signupDate === 'string') publicProfile.signupDate = source.signupDate;
 
   if (kind === 'worker') {
-    publicProfile.service = source.service;
-    publicProfile.jobTypes = Array.isArray(source.jobTypes) ? source.jobTypes : [];
-    publicProfile.location = coarsePublicLocation(source.location);
-    publicProfile.regions = Array.isArray(source.regions) ? source.regions : [];
-    publicProfile.avgJobCost = source.avgJobCost && typeof source.avgJobCost === 'object'
-      ? source.avgJobCost
-      : { amount: 0, currency: 'BOB' };
-    publicProfile.bio = typeof source.bio === 'string' ? source.bio : '';
-    publicProfile.availability = source.availability && typeof source.availability === 'object' ? source.availability : {};
-    publicProfile.availabilityOverrides = source.availabilityOverrides && typeof source.availabilityOverrides === 'object'
-      ? source.availabilityOverrides
-      : {};
-    publicProfile.verificationStatus = source.verificationStatus;
-    publicProfile.certificates = Array.isArray(source.certificates)
-      ? source.certificates.filter((item) => typeof item === 'string' && /^https:\/\//.test(item))
-      : [];
+    copyIfPresent(publicProfile, source, 'service');
+    copyIfPresent(publicProfile, source, 'jobTypes');
+    copyIfPresent(publicProfile, source, 'regions');
+    copyIfPresent(publicProfile, source, 'avgJobCost');
+    copyIfPresent(publicProfile, source, 'bio');
+    copyIfPresent(publicProfile, source, 'availability');
+    copyIfPresent(publicProfile, source, 'availabilityOverrides');
+    copyIfPresent(publicProfile, source, 'verificationStatus');
+    copyIfPresent(publicProfile, source, 'certificates');
+    if (typeof source.location === 'string') {
+      publicProfile.location = coarsePublicLocation(source.location) || 'Área aproximada';
+    }
     const coarse = coarsenCoordinates(source.coordinates);
     if (coarse) publicProfile.coordinates = coarse;
   }
@@ -219,9 +237,20 @@ export function toJobClientSnapshot(user: Partial<User> | null | undefined): Pic
   };
 }
 
-export function sanitizeJobForViewer(job: JobRequest, viewer: 'client' | 'worker' | 'admin'): JobRequest {
+export function jobStillHasLegacyAddress(job: JobRequest): boolean {
+  const location = typeof job.location === 'string' ? job.location.trim() : '';
+  if (!location) return false;
+  const coarse = approximateJobArea(location);
+  return location !== coarse || Boolean(job.coordinates);
+}
+
+export function sanitizeJobForViewer(
+  job: JobRequest,
+  viewer: 'client' | 'worker' | 'admin',
+  options?: { revealLegacyAddress?: boolean },
+): JobRequest {
   const next = stripSecretsDeep({ ...job, user: toJobClientSnapshot(job.user) as User });
-  if (viewer === 'worker') {
+  if (viewer === 'worker' && !options?.revealLegacyAddress) {
     return {
       ...next,
       location: approximateJobArea(job.location) || job.location,
@@ -281,12 +310,6 @@ export function jobLocationDoc(input: {
   };
 }
 
-export function paymentReleasesExactAddress(
-  invoiceStatus: unknown,
-  boliviaPaymentStatus?: unknown,
-): boolean {
-  if (invoiceStatus === 'held' || invoiceStatus === 'released' || invoiceStatus === 'refunded' || invoiceStatus === 'partially_refunded') {
-    return true;
-  }
-  return boliviaPaymentStatus === 'verified' || boliviaPaymentStatus === 'client_confirmed';
+export function paymentReleasesExactAddress(invoiceStatus: unknown): boolean {
+  return invoiceStatus === 'held' || invoiceStatus === 'released';
 }
