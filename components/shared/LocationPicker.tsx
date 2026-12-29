@@ -1,8 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Coordinates } from '../../types';
 import {
+  isCoordinateAddress,
   isPlaceholderLocation,
   locationFallbackFromProfile,
+  mapViewsMatch,
+  nominatimReverseUrl,
+  nominatimSearchUrl,
   shouldApplyAutofillAddress,
   usableSavedAddress,
   usableSavedCoordinates,
@@ -17,7 +21,6 @@ interface LocationPickerProps {
 
 const DEFAULT_CENTER: Coordinates = { lat: -17.7833, lng: -63.1821 }; // Santa Cruz de la Sierra
 const REVERSE_GEOCODE_MS = 700;
-const SEARCH_GEOCODE_MS = 600;
 
 const LocationPicker: React.FC<LocationPickerProps> = ({
   initialCoordinates,
@@ -28,14 +31,16 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
   const mapRef = useRef<any>(null);
   const mapDivRef = useRef<HTMLDivElement>(null);
   const reverseTimerRef = useRef<number | null>(null);
-  const searchTimerRef = useRef<number | null>(null);
-  const skipReverseRef = useRef(false);
+  const programmaticMoveRef = useRef(false);
   const userEditedRef = useRef(false);
   const locatingRef = useRef(true);
   const notesRef = useRef('');
   const coordsRef = useRef<Coordinates | null>(usableSavedCoordinates(initialCoordinates) || null);
   const addressRef = useRef('');
-  const currentLocationRef = useRef<Coordinates | null>(null);
+  const reverseSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+  const userMovedMapRef = useRef(false);
+  const leafletLoadedRef = useRef(false);
 
   const savedAddress = usableSavedAddress(initialAddress);
   const savedCoords = usableSavedCoordinates(initialCoordinates);
@@ -46,8 +51,6 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
   const [locating, setLocating] = useState(true);
   const [locationHint, setLocationHint] = useState('');
   const [mapReady, setMapReady] = useState(false);
-  const [hasCurrentLocation, setHasCurrentLocation] = useState(false);
-  const leafletLoadedRef = useRef(false);
 
   notesRef.current = notes;
   coordsRef.current = coords;
@@ -58,35 +61,61 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
     onLocationSelect(finalAddress, nextCoords);
   }, [onLocationSelect]);
 
+  const readMapCenter = useCallback((): Coordinates | null => {
+    const map = mapRef.current;
+    if (!map) return coordsRef.current;
+    const center = map.getCenter();
+    return { lat: center.lat, lng: center.lng };
+  }, []);
+
+  const syncPinCoordinates = useCallback((nextCoords?: Coordinates) => {
+    const pin = nextCoords || readMapCenter();
+    if (!pin) return null;
+    setCoords(pin);
+    coordsRef.current = pin;
+    if (
+      userMovedMapRef.current
+      && (!addressRef.current.trim() || isPlaceholderLocation(addressRef.current) || isCoordinateAddress(addressRef.current))
+    ) {
+      const pending = `${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}`;
+      setAddress(pending);
+      addressRef.current = pending;
+    }
+    emitLocation(addressRef.current, pin);
+    return pin;
+  }, [emitLocation, readMapCenter]);
+
   const reverseGeocode = useCallback(async (c: Coordinates, overwriteAddress: boolean) => {
+    const seq = ++reverseSeqRef.current;
     setLoadingAddress(true);
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?lat=${c.lat}&lon=${c.lng}&format=json`,
-        { headers: { 'Accept-Language': 'es' } },
-      );
+      const res = await fetch(nominatimReverseUrl(c), { headers: { 'Accept-Language': 'es' } });
       const data = await res.json();
-      const addr = data.display_name || `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
-      if (overwriteAddress) {
+      if (seq !== reverseSeqRef.current) return;
+      const pin = readMapCenter() || c;
+      const addr = data.display_name || `${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}`;
+      if (overwriteAddress && !userEditedRef.current) {
         setAddress(addr);
         addressRef.current = addr;
-        emitLocation(addr, c);
+        emitLocation(addr, pin);
       } else {
-        emitLocation(addressRef.current || addr, c);
+        emitLocation(addressRef.current || addr, pin);
       }
     } catch {
-      const fallback = `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`;
-      if (overwriteAddress) {
+      if (seq !== reverseSeqRef.current) return;
+      const pin = readMapCenter() || c;
+      const fallback = `${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}`;
+      if (overwriteAddress && !userEditedRef.current) {
         setAddress(fallback);
         addressRef.current = fallback;
-        emitLocation(fallback, c);
+        emitLocation(fallback, pin);
       } else {
-        emitLocation(addressRef.current || fallback, c);
+        emitLocation(addressRef.current || fallback, pin);
       }
     } finally {
-      setLoadingAddress(false);
+      if (seq === reverseSeqRef.current) setLoadingAddress(false);
     }
-  }, [emitLocation]);
+  }, [emitLocation, readMapCenter]);
 
   const scheduleReverseGeocode = useCallback((c: Coordinates, overwriteAddress: boolean) => {
     if (reverseTimerRef.current) window.clearTimeout(reverseTimerRef.current);
@@ -98,22 +127,30 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
   const moveMapTo = useCallback((next: Coordinates, zoom = 16) => {
     const map = mapRef.current;
     if (!map) return;
-    skipReverseRef.current = true;
+    const current = map.getCenter();
+    const currentZoom = map.getZoom();
+    if (mapViewsMatch({ lat: current.lat, lng: current.lng }, next, currentZoom, zoom)) {
+      programmaticMoveRef.current = false;
+      syncPinCoordinates(next);
+      return;
+    }
+    programmaticMoveRef.current = true;
     map.setView([next.lat, next.lng], zoom);
-  }, []);
+  }, [syncPinCoordinates]);
 
   const applyCoordinates = useCallback((next: Coordinates, nextAddress?: string, fromUserEdit = false) => {
     setCoords(next);
     coordsRef.current = next;
-    moveMapTo(next);
     if (typeof nextAddress === 'string') {
       setAddress(nextAddress);
       addressRef.current = nextAddress;
       emitLocation(nextAddress, next);
     } else {
+      emitLocation(addressRef.current, next);
       scheduleReverseGeocode(next, true);
     }
     if (fromUserEdit) userEditedRef.current = true;
+    moveMapTo(next);
   }, [emitLocation, moveMapTo, scheduleReverseGeocode]);
 
   const applyFallback = useCallback(() => {
@@ -127,11 +164,9 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
         addressRef.current = fallback.address;
       }
       if (fallback.coordinates) {
-        setCoords(fallback.coordinates);
-        coordsRef.current = fallback.coordinates;
-        moveMapTo(fallback.coordinates, 15);
-        if (fallback.address) emitLocation(fallback.address, fallback.coordinates);
-        else scheduleReverseGeocode(fallback.coordinates, true);
+        applyCoordinates(fallback.coordinates, fallback.address || undefined);
+      } else if (fallback.address) {
+        emitLocation(fallback.address, coordsRef.current || DEFAULT_CENTER);
       }
       setLocationHint(t('location fallback saved'));
     } else if (!userEditedRef.current) {
@@ -139,7 +174,7 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
       addressRef.current = '';
       setLocationHint(t('location fallback empty'));
     }
-  }, [emitLocation, initialAddress, initialCoordinates, moveMapTo, scheduleReverseGeocode, t]);
+  }, [applyCoordinates, emitLocation, initialAddress, initialCoordinates, t]);
 
   const requestCurrentLocation = useCallback((fromButton = false) => {
     if (!navigator.geolocation) {
@@ -154,8 +189,6 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const userCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        currentLocationRef.current = userCoords;
-        setHasCurrentLocation(true);
         locatingRef.current = false;
         setLocating(false);
         if (!fromButton && userEditedRef.current) {
@@ -173,7 +206,7 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
     );
-  }, [applyCoordinates, applyFallback, moveMapTo, t]);
+  }, [applyCoordinates, applyFallback, t]);
 
   useEffect(() => {
     if (leafletLoadedRef.current) return;
@@ -187,7 +220,7 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
       const map = L.map(mapDivRef.current, {
         center: [center.lat, center.lng],
         zoom: savedCoords ? 15 : 13,
-        scrollWheelZoom: true,
+        scrollWheelZoom: false,
         dragging: true,
         tap: true,
         touchZoom: true,
@@ -197,22 +230,30 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
         attribution: '© OpenStreetMap contributors',
       }).addTo(map);
 
+      map.on('dragstart', () => {
+        programmaticMoveRef.current = false;
+        userEditedRef.current = true;
+        userMovedMapRef.current = true;
+      });
+
+      map.on('move', () => {
+        syncPinCoordinates();
+      });
+
       map.on('moveend', () => {
-        const nextCenter = map.getCenter();
-        const nextCoords: Coordinates = { lat: nextCenter.lat, lng: nextCenter.lng };
-        setCoords(nextCoords);
-        coordsRef.current = nextCoords;
-        if (skipReverseRef.current) {
-          skipReverseRef.current = false;
+        const pin = syncPinCoordinates();
+        if (!pin) return;
+        if (programmaticMoveRef.current) {
+          programmaticMoveRef.current = false;
           return;
         }
         if (locatingRef.current) return;
         userEditedRef.current = false;
-        scheduleReverseGeocode(nextCoords, true);
+        scheduleReverseGeocode(pin, true);
       });
 
       mapRef.current = map;
-      skipReverseRef.current = true;
+      programmaticMoveRef.current = false;
       setMapReady(true);
       window.setTimeout(() => map.invalidateSize(), 80);
       requestCurrentLocation(false);
@@ -222,7 +263,6 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
       setTimeout(initMap, 50);
       return () => {
         if (reverseTimerRef.current) window.clearTimeout(reverseTimerRef.current);
-        if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
         if (mapRef.current) {
           mapRef.current.remove();
           mapRef.current = null;
@@ -251,7 +291,6 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
 
     return () => {
       if (reverseTimerRef.current) window.clearTimeout(reverseTimerRef.current);
-      if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -259,30 +298,30 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
     };
   }, []);
 
-  const geocodeTypedAddress = async (query: string) => {
-    const trimmed = query.trim();
+  const geocodeTypedAddress = async () => {
+    const trimmed = addressRef.current.trim();
     if (!trimmed || isPlaceholderLocation(trimmed)) return;
+    const seq = ++searchSeqRef.current;
     setLoadingAddress(true);
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(trimmed)}`,
-        { headers: { 'Accept-Language': 'es' } },
-      );
+      const center = readMapCenter() || DEFAULT_CENTER;
+      const res = await fetch(nominatimSearchUrl(trimmed, center), { headers: { 'Accept-Language': 'es' } });
       const data = await res.json();
+      if (seq !== searchSeqRef.current) return;
       const hit = Array.isArray(data) ? data[0] : null;
       if (!hit) {
         setLocationHint(t('address not found'));
         return;
       }
       const next = { lat: Number(hit.lat), lng: Number(hit.lon) };
-      const label = typeof hit.display_name === 'string' ? hit.display_name : trimmed;
       userEditedRef.current = true;
       setLocationHint('');
-      applyCoordinates(next, label, true);
+      applyCoordinates(next, trimmed, true);
     } catch {
+      if (seq !== searchSeqRef.current) return;
       setLocationHint(t('address not found'));
     } finally {
-      setLoadingAddress(false);
+      if (seq === searchSeqRef.current) setLoadingAddress(false);
     }
   };
 
@@ -292,33 +331,48 @@ const LocationPicker: React.FC<LocationPickerProps> = ({
     setAddress(value);
     addressRef.current = value;
     setLocationHint('');
-    if (coordsRef.current) emitLocation(value, coordsRef.current);
-    if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = window.setTimeout(() => {
-      geocodeTypedAddress(value);
-    }, SEARCH_GEOCODE_MS);
+    const pin = readMapCenter() || coordsRef.current;
+    if (pin) emitLocation(value, pin);
+  };
+
+  const handleAddressKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation();
+    void geocodeTypedAddress();
   };
 
   const handleNotesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newNotes = e.target.value;
     setNotes(newNotes);
     notesRef.current = newNotes;
-    if (address && coords) {
+    const pin = readMapCenter() || coords;
+    if (address && pin) {
       const finalAddress = newNotes ? `${address} | Notes: ${newNotes}` : address;
-      onLocationSelect(finalAddress, coords);
+      onLocationSelect(finalAddress, pin);
     }
   };
 
   return (
     <div className="space-y-3">
-      <input
-        type="text"
-        value={isPlaceholderLocation(address) ? '' : address}
-        onChange={handleAddressChange}
-        placeholder={t('enter job address')}
-        className="w-full p-3 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:outline-none text-sm text-slate-900"
-        aria-label={t('job_location')}
-      />
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={isPlaceholderLocation(address) ? '' : address}
+          onChange={handleAddressChange}
+          onKeyDown={handleAddressKeyDown}
+          placeholder={t('enter job address')}
+          className="flex-1 p-3 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:outline-none text-sm text-slate-900"
+          aria-label={t('job_location')}
+        />
+        <button
+          type="button"
+          onClick={() => void geocodeTypedAddress()}
+          className="px-3 py-2 bg-purple-600 text-white text-sm font-semibold rounded-lg hover:bg-purple-700"
+        >
+          {t('search_location')}
+        </button>
+      </div>
       {loadingAddress || locating ? (
         <p className="text-xs text-slate-500 italic">{locating ? t('getting_your_location') : t('getting address')}</p>
       ) : null}

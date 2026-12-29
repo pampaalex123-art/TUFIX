@@ -53,3 +53,45 @@ export function shouldApplyAutofillAddress(currentAddress: string, userEdited: b
   if (userEdited) return false;
   return !currentAddress.trim() || isPlaceholderLocation(currentAddress);
 }
+
+const SEARCH_VIEWBOX_DELTA = 0.35;
+
+export function nominatimReverseUrl(coordinates: Coordinates): string {
+  return `https://nominatim.openstreetmap.org/reverse?lat=${coordinates.lat}&lon=${coordinates.lng}&format=json`;
+}
+
+/** Explicit address search only. Limited to Bolivia and biased toward the current map center. */
+export function nominatimSearchUrl(query: string, center?: Coordinates): string {
+  const params = new URLSearchParams({
+    format: 'json',
+    limit: '1',
+    countrycodes: 'bo',
+    q: query.trim(),
+  });
+  if (center) {
+    const left = center.lng - SEARCH_VIEWBOX_DELTA;
+    const right = center.lng + SEARCH_VIEWBOX_DELTA;
+    const top = center.lat + SEARCH_VIEWBOX_DELTA;
+    const bottom = center.lat - SEARCH_VIEWBOX_DELTA;
+    params.set('viewbox', `${left},${top},${right},${bottom}`);
+    params.set('bounded', '0');
+  }
+  return `https://nominatim.openstreetmap.org/search?${params.toString()}`;
+}
+
+export function isCoordinateAddress(value: unknown): boolean {
+  return typeof value === 'string' && /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(value.trim());
+}
+
+export function mapViewsMatch(
+  current: Coordinates,
+  next: Coordinates,
+  currentZoom: number,
+  nextZoom: number,
+): boolean {
+  return (
+    Math.abs(current.lat - next.lat) < 1e-7
+    && Math.abs(current.lng - next.lng) < 1e-7
+    && currentZoom === nextZoom
+  );
+}

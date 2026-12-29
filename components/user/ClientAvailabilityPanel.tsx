@@ -141,7 +141,7 @@ const ClientAvailabilityPanel: React.FC<ClientAvailabilityPanelProps> = ({
       </div>
 
       <div>
-        <p className="text-sm font-medium mb-2 text-black">{t('select time')}</p>
+        <p className="text-sm font-medium mb-2 text-black">{t('choose hour')}</p>
         <div className="p-3 border rounded-lg border-slate-200 min-h-[140px]">
           {!selectedDate ? (
             <p className="text-sm text-black text-center py-8">{t('please select date')}</p>

@@ -10,8 +10,11 @@ import {
   publicBusySlotResponse,
 } from '../lib/booking/busySlots';
 import {
+  isCoordinateAddress,
   isPlaceholderLocation,
   locationFallbackFromProfile,
+  mapViewsMatch,
+  nominatimSearchUrl,
   shouldApplyAutofillAddress,
   usableSavedAddress,
 } from '../utils/bookingLocation';
@@ -181,6 +184,14 @@ function checkLocationFallback() {
   assert(!shouldApplyAutofillAddress('Calle typed by client', true), 'typed address is not overwritten');
   assert(shouldApplyAutofillAddress('', false), 'empty address can be autofilled');
   assert(shouldApplyAutofillAddress('New city', false), 'placeholder can be replaced by current location');
+
+  const searchUrl = nominatimSearchUrl('Equipetrol', { lat: -17.78, lng: -63.18 });
+  assert(searchUrl.includes('countrycodes=bo'), 'address search is limited to Bolivia');
+  assert(searchUrl.includes('viewbox='), 'address search prefers the current map area');
+  assert(searchUrl.includes('bounded=0'), 'nearby bias does not hard-exclude other Bolivia results');
+  assert(mapViewsMatch({ lat: -17.78, lng: -63.18 }, { lat: -17.78, lng: -63.18 }, 15, 15), 'identical map views are treated as no move');
+  assert(isCoordinateAddress('-17.77272, -63.16349'), 'temporary pin coordinates are recognized as a pending address');
+  assert(!isCoordinateAddress('Equipetrol'), 'a typed address is not treated as coordinates');
 }
 
 async function checkBusySlotEndpoint() {
@@ -279,6 +290,8 @@ function checkProfileAvailability() {
   assert(panel.includes('fetchWorkerBusyTimes'), 'profile slots use the same busy-times source');
   assert(panel.includes('marketDateString'), 'profile calendar uses the Bolivia market date');
   assert(panel.includes('onSelectAvailableSlot'), 'choosing an available profile hour starts booking');
+  assert(panel.includes("t('choose hour')"), 'profile hour heading is plain and not numbered as step 2');
+  assert(!panel.includes("t('select time')"), 'profile panel does not reuse the booking step-2 heading');
   assert(profile.includes('selectedDate ? { date: toLocalDateString(selectedDate) }'), 'Book Now keeps the selected profile date');
   assert(source('App.tsx').includes('initialDate={view.date}'), 'booking screen receives the profile date');
   assert(source('App.tsx').includes('initialTime={view.time}'), 'booking screen receives the chosen profile hour');
@@ -293,7 +306,19 @@ function checkProjectConstraints() {
   assert(rules.includes("allow read: if isAuthenticated() && (isJobParty(resource.data) || isAdmin());"), 'clients still cannot read other clients jobs');
   assert(!source('components/user/BookingScreen.tsx').includes('New city'), 'booking screen does not hardcode New city');
   assert(!source('components/shared/LocationPicker.tsx').includes('New city'), 'location picker does not hardcode New city');
-  assert(source('components/shared/LocationPicker.tsx').includes('moveend'), 'minimap updates when the map stops moving');
+  const picker = source('components/shared/LocationPicker.tsx');
+  assert(picker.includes('moveend'), 'minimap updates when the map stops moving');
+  assert(picker.includes('scrollWheelZoom: false'), 'scroll-wheel zoom stays off so page scroll does not zoom the map');
+  assert(picker.includes('touchZoom: true'), 'pinch zoom stays available');
+  assert(!picker.includes('SEARCH_GEOCODE_MS'), 'address search is not debounced while typing');
+  assert(picker.includes('search_location'), 'address search has an explicit button');
+  assert(picker.includes("e.key !== 'Enter'"), 'Enter searches the typed address without submitting the booking form');
+  assert(picker.includes('nominatimSearchUrl'), 'explicit search uses the Bolivia-limited Nominatim URL');
+  assert(picker.includes('dragstart'), 'a real drag clears any programmatic-move flag');
+  assert(picker.includes('mapViewsMatch'), 'setView that does not move the map does not arm a skip flag');
+  assert(picker.includes('reverseSeqRef'), 'out-of-order reverse geocoding responses are ignored');
+  assert(picker.includes("map.on('move'"), 'pin coordinates are synced while the map moves');
+  assert(!picker.includes('skipReverseRef'), 'the old skipReverse flag is gone');
   assert(source('vercel.json').includes('geolocation=(self)'), 'geolocation stays allowed for this origin');
   assert(!source('vercel.json').includes('Content-Security-Policy'), 'map tiles are not blocked by a CSP');
 }
