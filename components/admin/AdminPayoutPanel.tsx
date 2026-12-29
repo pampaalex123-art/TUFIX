@@ -27,6 +27,7 @@ const JobCard: React.FC<{
   job: JobRequest;
   showActions: boolean;
   worker?: Worker;
+  clientEmail?: string;
   invoice?: Invoice;
   workerQr?: StoredPaymentQr | null;
   bankRef: string;
@@ -35,7 +36,7 @@ const JobCard: React.FC<{
   t: AdminPayoutPanelProps['t'];
   onBankRef: (jobId: string, value: string) => void;
   onAction: (jobId: string, action: 'record_manual' | 'reject') => void;
-}> = ({ job, showActions, worker, invoice, workerQr, bankRef, result, loading, t, onBankRef, onAction }) => {
+}> = ({ job, showActions, worker, clientEmail, invoice, workerQr, bankRef, result, loading, t, onBankRef, onAction }) => {
   const split = invoice ? splitPayoutFromInvoice(invoice.total, invoice.platformFee) : { workerAmount: 0, tufixFee: 0 };
   const workerAmount = split.workerAmount;
   const tufixFee = split.tufixFee;
@@ -65,7 +66,7 @@ const JobCard: React.FC<{
         <div className="bg-blue-50 rounded-xl p-3">
           <p className="text-xs text-blue-400 font-medium">{t('client')}</p>
           <p className="text-sm font-bold text-blue-900">{job.user.name}</p>
-          <p className="text-xs text-blue-600">{job.user.email}</p>
+          <p className="text-xs text-blue-600">{clientEmail || ''}</p>
         </div>
         <div className="bg-purple-50 rounded-xl p-3">
           <p className="text-xs text-purple-400 font-medium">{t('provider')}</p>
@@ -158,7 +159,7 @@ const JobCard: React.FC<{
   );
 };
 
-const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers = [], invoices = [], disputes = [], t }) => {
+const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers = [], users = [], invoices = [], disputes = [], t }) => {
   const [loading, setLoading] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, string>>({});
   const [qrByWorker, setQrByWorker] = useState<Record<string, StoredPaymentQr | null>>({});
@@ -210,6 +211,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
   }, [pendingPayouts.map(job => job.workerId).join('|')]);
 
   const getWorker = (id: string) => (workers ?? []).find(w => w.id === id);
+  const getClientEmail = (job: JobRequest) => (users ?? []).find(user => user.id === job.user?.id)?.email || '';
   const getInvoice = (job: JobRequest) => invoices.find(i => i.id === job.invoiceId && i.jobId === job.id);
   const [bankRefs, setBankRefs] = useState<Record<string, string>>({});
 
@@ -289,6 +291,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
                 job={job}
                 showActions={true}
                 worker={getWorker(job.workerId)}
+                clientEmail={getClientEmail(job)}
                 invoice={getInvoice(job)}
                 workerQr={qrByWorker[job.workerId]}
                 bankRef={bankRefs[job.id] || ''}
@@ -315,6 +318,7 @@ const AdminPayoutPanel: React.FC<AdminPayoutPanelProps> = ({ jobs = [], workers 
                 job={job}
                 showActions={false}
                 worker={getWorker(job.workerId)}
+                clientEmail={getClientEmail(job)}
                 invoice={getInvoice(job)}
                 workerQr={qrByWorker[job.workerId]}
                 bankRef={bankRefs[job.id] || ''}

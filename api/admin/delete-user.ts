@@ -71,6 +71,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       batch.delete(db.collection('jobLocations').doc(doc.id));
     });
     batch.delete(db.collection('publicProfiles').doc(uid));
+    batch.delete(db.collection('publicWorkerProfiles').doc(uid));
 
     // Delete related notifications
     const notifsQuery = await db.collection('notifications')

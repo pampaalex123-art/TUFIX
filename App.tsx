@@ -774,6 +774,14 @@ const AppInner: React.FC = () => {
     'single',
     { persistWrites: false },
   );
+  const [publicWorkerProfileRecords, setPublicWorkerProfileRecords] = useFirestoreCollection<Record<string, unknown> & { id: string }>(
+    'publicWorkerProfiles',
+    [],
+    undefined,
+    undefined,
+    'single',
+    { persistWrites: false },
+  );
   const [workerRecords, setWorkers] = useFirestoreCollection<Worker>(
     'workers',
     [],
@@ -785,8 +793,7 @@ const AppInner: React.FC = () => {
   const workers = useMemo(() => {
     const privateWorkers = (workerRecords || []).map(normalizeWorker);
     if (isAdminSession) return privateWorkers;
-    const fromPublic = (publicProfileRecords || [])
-      .filter((profile) => profile.userType === 'worker' || profile.service)
+    const fromPublic = (publicWorkerProfileRecords || [])
       .map((profile) => normalizeWorker(publicProfileToWorker(profile)));
     if (fromPublic.length === 0) return privateWorkers;
     const merged = new Map<string, Worker>();
@@ -795,7 +802,7 @@ const AppInner: React.FC = () => {
     const own = privateWorkers.find((worker) => worker.id === currentUser?.id);
     if (own) merged.set(own.id, own);
     return Array.from(merged.values());
-  }, [workerRecords, publicProfileRecords, isAdminSession, currentUser?.id]);
+  }, [workerRecords, publicWorkerProfileRecords, isAdminSession, currentUser?.id]);
   const [jobRequestRecords, setJobRequests] = useFirestoreCollection<JobRequest>(
     'jobRequests',
     DUMMY_JOB_REQUESTS,
@@ -820,7 +827,6 @@ const AppInner: React.FC = () => {
     const privateUsers = (userRecords || []).map(normalizeUser);
     if (isAdminSession) return privateUsers;
     const fromPublic = (publicProfileRecords || [])
-      .filter((profile) => profile.userType !== 'worker' && !profile.service)
       .map((profile) => normalizeUser(publicProfileToUser(profile)));
     if (fromPublic.length === 0) return privateUsers;
     const merged = new Map<string, User>();
@@ -892,7 +898,7 @@ const AppInner: React.FC = () => {
         const invoice = invoices.find((item) => item.jobId === job.id || item.id === job.invoiceId);
         const canReadExact = isAdminSession
           || userType === 'user'
-          || paymentReleasesExactAddress(invoice?.status);
+          || paymentReleasesExactAddress(invoice?.status, invoice?.boliviaPaymentStatus);
         if (!canReadExact) continue;
         try {
           const snap = await getDoc(doc(db, 'jobLocations', job.id));
@@ -1651,13 +1657,13 @@ const AppInner: React.FC = () => {
           coordinates: details.coordinates,
         }));
       } catch (locationError) {
-        // Current published rules have no jobLocations collection. Keep the booking
-        // working by storing the exact address on the job until those rules exist.
-        console.warn('Exact job location document was not saved; falling back to the job record.', locationError);
-        await updateDoc(doc(db, 'jobRequests', newJob.id), {
-          location: details.location,
-          coordinates: details.coordinates,
-        });
+        // Exact address stays off the job document. Until jobLocations is allowed,
+        // the client keeps it in local state for this session only.
+        console.warn('Exact job location document was not saved.', locationError);
+        setExactJobLocations(prev => ({
+          ...prev,
+          [newJob.id]: { location: details.location, coordinates: details.coordinates },
+        }));
       }
       void sendNotification({ template: 'new_job', recipientId: details.worker.id, jobId: newJob.id });
       setView({ screen: 'MY_JOBS' });
@@ -1708,6 +1714,7 @@ const AppInner: React.FC = () => {
               rating: (updatedWorker as Worker).rating,
               reviews: (updatedWorker as Worker).reviews
             });
+            await writePublicProfile(job.workerId, updatedWorker as unknown as Record<string, unknown>, 'worker');
           }
         } catch (err) {
           console.error('Failed to save user review to Firestore:', err);
@@ -1747,6 +1754,7 @@ const AppInner: React.FC = () => {
               rating: (updatedUser as User).rating,
               reviews: (updatedUser as User).reviews
             });
+            await writePublicProfile(job.user.id, updatedUser as unknown as Record<string, unknown>, 'user');
           }
         } catch (err) {
           console.error('Failed to save worker review to Firestore:', err);
@@ -2141,11 +2149,7 @@ const AppInner: React.FC = () => {
       }), { merge: true });
       await updateDoc(doc(db, 'jobRequests', jobId), { location: approximateJobArea(location) });
     } catch (error) {
-      try {
-        await updateDoc(doc(db, 'jobRequests', jobId), { location, coordinates });
-      } catch (fallbackError) {
-        console.error("Failed to update job location", fallbackError || error);
-      }
+      console.error("Failed to update job location", error);
     }
   };
 

@@ -35,7 +35,7 @@ async function main() {
   for (const snap of workers.docs) {
     wouldWrite += 1;
     if (apply) {
-      await db.collection('publicProfiles').doc(snap.id).set(
+      await db.collection('publicWorkerProfiles').doc(snap.id).set(
         toPublicProfile({ ...snap.data(), id: snap.id }, 'worker'),
         { merge: true },
       );

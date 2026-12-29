@@ -24,6 +24,7 @@ export const PUBLIC_PROFILE_FIELDS = [
   'verificationStatus',
   'certificates',
   'signupDate',
+  'coordinates',
 ] as const;
 
 export const JOB_CLIENT_FIELDS = ['id', 'name', 'avatarUrl', 'rating', 'userType'] as const;
@@ -37,6 +38,19 @@ const CACHE_DROP_FIELDS = [
   'paymentMethods',
   'fcmToken',
   'payoutDetails',
+] as const;
+
+const PRIVATE_PRESERVE_FIELDS = [
+  'idPhotoUrl',
+  'selfiePhotoUrl',
+  'idNumber',
+  'paymentMethods',
+  'payoutDetails',
+  'phoneNumber',
+  'email',
+  'coordinates',
+  'fcmToken',
+  'activeSessionId',
 ] as const;
 
 type AnyRecord = Record<string, unknown>;
@@ -89,6 +103,17 @@ export function coarsePublicLocation(location: unknown): string {
   return trimmed;
 }
 
+export function coarsenCoordinates(value: unknown): Coordinates | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const lat = Number((value as Coordinates).lat);
+  const lng = Number((value as Coordinates).lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return undefined;
+  return {
+    lat: Math.round(lat * 100) / 100,
+    lng: Math.round(lng * 100) / 100,
+  };
+}
+
 export function approximateJobArea(location: unknown): string {
   const coarse = coarsePublicLocation(location);
   if (coarse) return coarse;
@@ -129,6 +154,8 @@ export function toPublicProfile(record: AnyRecord, kind: 'user' | 'worker'): Any
     publicProfile.certificates = Array.isArray(source.certificates)
       ? source.certificates.filter((item) => typeof item === 'string' && /^https:\/\//.test(item))
       : [];
+    const coarse = coarsenCoordinates(source.coordinates);
+    if (coarse) publicProfile.coordinates = coarse;
   }
 
   return publicProfile;
@@ -159,6 +186,7 @@ export function publicProfileToWorker(profile: AnyRecord): Worker {
     country: profile.country === 'argentina' || profile.country === 'bolivia' ? profile.country : undefined,
     userType: 'worker',
     certificates: Array.isArray(profile.certificates) ? profile.certificates as string[] : [],
+    coordinates: coarsenCoordinates(profile.coordinates),
   };
 }
 
@@ -208,6 +236,8 @@ export function sanitizeSessionCache(record: unknown): AnyRecord | null {
   if (!data) return null;
   const next = stripSecretFields({ ...data });
   for (const field of CACHE_DROP_FIELDS) delete next[field];
+  // Keep the owner's phone, country, location, and coordinates so booking and
+  // marketplace inference still work until the private profile snapshot returns.
   return next;
 }
 
@@ -215,6 +245,22 @@ export function privateProfileWrite(record: AnyRecord): AnyRecord {
   const next = stripSecretsDeep({ ...record });
   delete next.password;
   delete next.credentialsHistory;
+  return next;
+}
+
+/** Keep private KYC and payout fields when a trimmed cache object is saved. */
+export function preservePrivateProfileFields(
+  incoming: AnyRecord,
+  existing: AnyRecord | null | undefined,
+): AnyRecord {
+  const next = privateProfileWrite(incoming);
+  if (!existing) return next;
+  for (const field of PRIVATE_PRESERVE_FIELDS) {
+    if ((next[field] === undefined || next[field] === '' || (field === 'paymentMethods' && (!next[field] || Object.keys(next[field] as object).length === 0)))
+      && existing[field] !== undefined) {
+      next[field] = existing[field];
+    }
+  }
   return next;
 }
 
@@ -235,6 +281,12 @@ export function jobLocationDoc(input: {
   };
 }
 
-export function paymentReleasesExactAddress(invoiceStatus: unknown): boolean {
-  return invoiceStatus === 'held' || invoiceStatus === 'released';
+export function paymentReleasesExactAddress(
+  invoiceStatus: unknown,
+  boliviaPaymentStatus?: unknown,
+): boolean {
+  if (invoiceStatus === 'held' || invoiceStatus === 'released' || invoiceStatus === 'refunded' || invoiceStatus === 'partially_refunded') {
+    return true;
+  }
+  return boliviaPaymentStatus === 'verified' || boliviaPaymentStatus === 'client_confirmed';
 }

@@ -65,18 +65,43 @@ service cloud.firestore {
       return !request.resource.data.keys().hasAny(['password', 'credentialsHistory']);
     }
 
-    function publicProfileKeysOk() {
+    function publicClientKeysOk() {
+      return request.resource.data.keys().hasOnly([
+          'id', 'name', 'avatarUrl', 'userType', 'country', 'rating', 'reviews', 'signupDate'
+        ])
+        && request.resource.data.userType == 'user';
+    }
+
+    function publicWorkerKeysOk() {
       return request.resource.data.keys().hasOnly([
           'id', 'name', 'avatarUrl', 'userType', 'country', 'rating', 'reviews',
           'service', 'jobTypes', 'location', 'regions', 'avgJobCost', 'bio',
           'availability', 'availabilityOverrides', 'verificationStatus',
-          'certificates', 'signupDate'
+          'certificates', 'signupDate', 'coordinates'
         ])
-        && !request.resource.data.keys().hasAny([
-          'password', 'credentialsHistory', 'email', 'phoneNumber', 'idNumber',
-          'idPhotoUrl', 'selfiePhotoUrl', 'paymentMethods', 'fcmToken',
-          'activeSessionId', 'coordinates', 'payoutDetails'
-        ]);
+        && request.resource.data.userType == 'worker';
+    }
+
+    function sameOptional(data, other, key) {
+      let left = data.keys().hasAny([key]) ? data[key] : null;
+      let right = other.keys().hasAny([key]) ? other[key] : null;
+      return left == right;
+    }
+
+    function publicClientMatchesPrivate(profileId) {
+      let path = /databases/$(database)/documents/users/$(profileId);
+      return exists(path)
+        && sameOptional(request.resource.data, get(path).data, 'rating')
+        && sameOptional(request.resource.data, get(path).data, 'reviews');
+    }
+
+    function publicWorkerMatchesPrivate(profileId) {
+      let path = /databases/$(database)/documents/workers/$(profileId);
+      return exists(path)
+        && sameOptional(request.resource.data, get(path).data, 'verificationStatus')
+        && sameOptional(request.resource.data, get(path).data, 'rating')
+        && sameOptional(request.resource.data, get(path).data, 'reviews')
+        && sameOptional(request.resource.data, get(path).data, 'certificates');
     }
 
     function jobClientSnapshotSafe() {
@@ -85,12 +110,42 @@ service cloud.firestore {
         && !user.keys().hasAny(['password', 'credentialsHistory', 'email', 'phoneNumber', 'idNumber', 'location', 'coordinates']);
     }
 
+    function invoicePaymentVerified(invoice) {
+      return invoice.status in ['held', 'released', 'refunded', 'partially_refunded']
+        || (
+          invoice.keys().hasAny(['boliviaPaymentStatus'])
+          && invoice.boliviaPaymentStatus in ['verified', 'client_confirmed']
+        );
+    }
+
+    function invoiceBelongsToJob(jobId, invoiceId) {
+      let job = get(/databases/$(database)/documents/jobRequests/$(jobId)).data;
+      let invoicePath = /databases/$(database)/documents/invoices/$(invoiceId);
+      return exists(invoicePath)
+        && get(invoicePath).data.keys().hasAny(['jobId'])
+        && get(invoicePath).data.jobId == jobId
+        && get(invoicePath).data.workerId == job.workerId
+        && (
+          (get(invoicePath).data.keys().hasAny(['userId']) && job.keys().hasAny(['user']) && get(invoicePath).data.userId == job.user.id)
+          || (get(invoicePath).data.keys().hasAny(['clientId']) && job.keys().hasAny(['user']) && get(invoicePath).data.clientId == job.user.id)
+        );
+    }
+
     function jobPaymentVerified(jobId) {
       let jobPath = /databases/$(database)/documents/jobRequests/$(jobId);
       return exists(jobPath)
         && get(jobPath).data.keys().hasAny(['invoiceId'])
-        && exists(/databases/$(database)/documents/invoices/$(get(jobPath).data.invoiceId))
-        && get(/databases/$(database)/documents/invoices/$(get(jobPath).data.invoiceId)).data.status in ['held', 'released'];
+        && invoiceBelongsToJob(jobId, get(jobPath).data.invoiceId)
+        && invoicePaymentVerified(get(/databases/$(database)/documents/invoices/$(get(jobPath).data.invoiceId)).data);
+    }
+
+    function jobLocationPartiesMatch(jobId) {
+      let jobPath = /databases/$(database)/documents/jobRequests/$(jobId);
+      return exists(jobPath)
+        && request.resource.data.jobId == jobId
+        && request.resource.data.workerId == get(jobPath).data.workerId
+        && get(jobPath).data.keys().hasAny(['user'])
+        && request.resource.data.clientId == get(jobPath).data.user.id;
     }
 
     function workerIdSame() {
@@ -152,11 +207,17 @@ service cloud.firestore {
       return before == after && (!before || resource.data.client_confirmed == request.resource.data.client_confirmed);
     }
 
-    function invoiceIdSetOnce() {
+    function invoiceIdSetOnce(jobId) {
       let before = resource.data.keys().hasAny(['invoiceId']);
       let after = request.resource.data.keys().hasAny(['invoiceId']);
-      return (!before && (!after || request.auth.uid == resource.data.workerId))
-        || (before && after && resource.data.invoiceId == request.resource.data.invoiceId);
+      return (!before && !after)
+        || (before && after && resource.data.invoiceId == request.resource.data.invoiceId)
+        || (
+          !before
+          && after
+          && request.auth.uid == resource.data.workerId
+          && invoiceBelongsToJob(jobId, request.resource.data.invoiceId)
+        );
     }
 
     function workerConfirmedUnchanged() {
@@ -266,7 +327,17 @@ service cloud.firestore {
 
     match /publicProfiles/{profileId} {
       allow read: if isAuthenticated();
-      allow create, update: if (isAdmin() || isOwner(profileId)) && publicProfileKeysOk();
+      allow create, update: if (isAdmin() || isOwner(profileId))
+        && publicClientKeysOk()
+        && publicClientMatchesPrivate(profileId);
+      allow delete: if isAdmin();
+    }
+
+    match /publicWorkerProfiles/{profileId} {
+      allow read: if isAuthenticated();
+      allow create, update: if (isAdmin() || isOwner(profileId))
+        && publicWorkerKeysOk()
+        && publicWorkerMatchesPrivate(profileId);
       allow delete: if isAdmin();
     }
 
@@ -287,7 +358,7 @@ service cloud.firestore {
         && jobPayoutFieldsUnchanged()
         && clientConfirmedUnchanged()
         && workerConfirmedUpdateOk()
-        && invoiceIdSetOnce()
+        && invoiceIdSetOnce(jobId)
         && disputeIdSetOnce(jobId)
       );
       allow delete: if isAdmin();
@@ -539,7 +610,7 @@ service cloud.firestore {
         );
       allow create: if isAuthenticated()
         && request.resource.data.clientId == request.auth.uid
-        && request.resource.data.jobId == jobId;
+        && jobLocationPartiesMatch(jobId);
       allow update: if isAdmin()
         || (
           isAuthenticated()
@@ -547,6 +618,7 @@ service cloud.firestore {
           && request.resource.data.clientId == resource.data.clientId
           && request.resource.data.workerId == resource.data.workerId
           && request.resource.data.jobId == jobId
+          && jobLocationPartiesMatch(jobId)
         );
       allow delete: if isAdmin();
     }

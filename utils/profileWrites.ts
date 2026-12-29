@@ -1,6 +1,10 @@
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { privateProfileWrite, toPublicProfile } from './privacy';
+import { preservePrivateProfileFields, privateProfileWrite, toPublicProfile } from './privacy';
+
+function publicCollectionFor(kind: 'user' | 'worker') {
+  return kind === 'worker' ? 'publicWorkerProfiles' : 'publicProfiles';
+}
 
 export async function writePrivateProfile(
   collectionName: 'users' | 'workers',
@@ -8,17 +12,16 @@ export async function writePrivateProfile(
   data: Record<string, unknown>,
   options?: { create?: boolean },
 ) {
-  const payload = privateProfileWrite({ ...data, id: uid });
   const ref = doc(db, collectionName, uid);
-  if (options?.create) {
+  const existing = options?.create ? null : await getDoc(ref);
+  const payload = preservePrivateProfileFields(
+    { ...data, id: uid },
+    existing?.exists() ? existing.data() as Record<string, unknown> : null,
+  );
+  if (options?.create || !existing?.exists()) {
     await setDoc(ref, payload);
   } else {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
-      await setDoc(ref, payload);
-    } else {
-      await setDoc(ref, payload, { merge: true });
-    }
+    await setDoc(ref, payload, { merge: true });
   }
   await writePublicProfile(uid, payload, collectionName === 'workers' ? 'worker' : 'user');
 }
@@ -31,11 +34,11 @@ export async function writePublicProfile(
 ) {
   const publicProfile = toPublicProfile({ ...data, id: uid }, kind);
   try {
-    await setDoc(doc(db, 'publicProfiles', uid), publicProfile, { merge: true });
+    await setDoc(doc(db, publicCollectionFor(kind), uid), publicProfile, { merge: true });
   } catch (error) {
-    // Current published rules deny publicProfiles. The private write already succeeded.
+    // Current published rules deny the public directory. The private write already succeeded.
     if (options?.required) throw error;
-    console.warn('Public profile write skipped until publicProfiles rules are published.', error);
+    console.warn('Public profile write skipped until public directory rules are published.', error);
   }
 }
 

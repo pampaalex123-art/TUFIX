@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import {
   CHAT_VIDEO_UPLOADS_ENABLED,
   approximateJobArea,
+  paymentReleasesExactAddress,
+  preservePrivateProfileFields,
   privateProfileWrite,
   profileHasStoredSecrets,
   sanitizeJobForViewer,
@@ -65,6 +67,23 @@ function checkHelpers() {
   assert(!('password' in (workerView.user as unknown as Record<string, unknown>)), 'worker job view drops nested password');
   assert(workerView.coordinates === undefined, 'worker job view drops exact coordinates before overlay');
   assert(approximateJobArea('Av. 100, Sopocachi') === 'Sopocachi', 'job area keeps the city-like suffix');
+  const coarse = toPublicProfile({
+    id: 'w1',
+    name: 'Luis',
+    coordinates: { lat: -16.51234, lng: -68.12345 },
+    service: 'Handyman',
+    verificationStatus: 'approved',
+  }, 'worker');
+  assert(JSON.stringify(coarse.coordinates) === JSON.stringify({ lat: -16.51, lng: -68.12 }), 'public worker coordinates are coarsened');
+  const preserved = preservePrivateProfileFields(
+    { id: 'w1', name: 'Luis', paymentMethods: {} },
+    { id: 'w1', name: 'Luis', paymentMethods: { qr: true }, idPhotoUrl: 'data:image/png;base64,abc', payoutDetails: { bank: '1' } },
+  );
+  assert((preserved.paymentMethods as { qr?: boolean }).qr === true, 'a trimmed save cannot wipe payout methods');
+  assert(preserved.idPhotoUrl === 'data:image/png;base64,abc', 'a trimmed save cannot wipe KYC photos');
+  assert(paymentReleasesExactAddress('partially_refunded'), 'post-payment dispute states still unlock the address');
+  assert(paymentReleasesExactAddress('pending', 'verified'), 'verified Bolivia payment unlocks the address');
+  assert(!paymentReleasesExactAddress('pending', 'pending_verification'), 'unverified payment keeps the address locked');
 
   const cache = sanitizeSessionCache({
     id: 'c1',
@@ -103,9 +122,15 @@ function checkSource() {
   assert(!app.includes('password: formData.password'), 'signup no longer writes the password onto the profile');
   assert(!app.includes('credentialsHistory: [{ email: formData.email, password: formData.password'), 'signup no longer writes password history');
   assert(!app.includes('updateCredentialsHistory'), 'profile saves no longer rebuild password history');
+  assert(!app.includes('falling back to the job record'), 'job writes never copy the exact address back onto the job');
+  assert(app.includes('publicWorkerProfiles'), 'the app reads worker public profiles from their own collection');
+  assert(source('scripts/migrate-purge-passwords.ts').includes('FIREBASE_SERVICE_ACCOUNT'), 'password purge is a CLI script');
+  assert(!source('components/admin/AdminDashboard.tsx').includes('migrate-purge-passwords'), 'admin UI does not run the password purge');
   assert(app.includes('toJobClientSnapshot'), 'new jobs store a slim client snapshot');
   assert(app.includes('writePrivateProfile'), 'profile saves go through the secret-stripping writer');
   assert(app.includes('legacyDirectoryReadable'), 'frontend can still read the live directory before stricter rules');
+  assert(app.includes("getDoc(doc(db, 'users', uid))") && app.includes("getDoc(doc(db, 'workers', uid))"), 'login still reads the signed-in account private profiles');
+  assert(app.includes("collection(db, 'workers')"), 'legacy directory probe still exists for the pre-lock rollout');
   assert(!messaging.includes('pixeldrain.com') && !messaging.includes('tmpfiles.org'), 'chat uploads no longer fall back to public hosts');
   assert(messaging.includes('CHAT_VIDEO_UPLOADS_ENABLED'), 'chat video uploads are behind a switch');
   assert(!clientAdmin.includes('user.password') && !workerAdmin.includes('worker.password'), 'admin screens no longer render passwords');
@@ -114,7 +139,10 @@ function checkSource() {
   assert(rules.includes('allow read: if isOwner(userId) || isAdmin();'), 'full client profiles are owner or admin only');
   assert(rules.includes('allow read: if isOwner(workerId) || isAdmin();'), 'full worker profiles are owner or admin only');
   assert(rules.includes('match /jobLocations/{jobId}'), 'exact job addresses live in a separate collection');
-  assert(rules.includes('invoiceIdSetOnce()'), 'invoice locks from later PRs remain');
+  assert(rules.includes('invoiceIdSetOnce(jobId)'), 'invoice locks from later PRs remain');
+  assert(rules.includes('match /publicWorkerProfiles/{profileId}'), 'worker public profiles are stored separately from client public profiles');
+  assert(rules.includes('publicWorkerMatchesPrivate'), 'public worker protected fields must match the private profile');
+  assert(rules.includes('invoiceBelongsToJob'), 'job address unlock requires the invoice for that same job');
   assert(rules.includes('workerConfirmedUpdateOk()'), 'worker confirmation locks remain');
   assert(storage.includes('isConversationParticipant'), 'chat media reads are limited to participants and admins');
   assert(purge.includes('dry-run'), 'purge script stays dry-run by default');
