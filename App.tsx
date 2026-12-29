@@ -82,7 +82,7 @@ type View =
   | { screen: 'AUTH' }
   | { screen: 'USER_DASHBOARD' }
   | { screen: 'WORKER_PROFILE'; worker: Worker }
-  | { screen: 'BOOKING'; worker: Worker }
+  | { screen: 'BOOKING'; worker: Worker; date?: string; time?: string }
   | { screen: 'LEAVE_REVIEW'; job: JobRequest }
   | { screen: 'LEAVE_REVIEW_FOR_USER'; job: JobRequest }
   | { screen: 'WORKER_DASHBOARD' }
@@ -1463,9 +1463,9 @@ const AppInner: React.FC = () => {
   };
 
 
-  const handleBookNow = (worker: Worker) => {
+  const handleBookNow = (worker: Worker, selection?: { date?: string; time?: string }) => {
     if (userType === 'user') {
-      setView({ screen: 'BOOKING', worker });
+      setView({ screen: 'BOOKING', worker, date: selection?.date, time: selection?.time });
     } else {
       showAlert(t('please log in as a user to book a service'));
     }
@@ -2550,7 +2550,8 @@ const AppInner: React.FC = () => {
           worker={normalizeWorker(liveWorker)} 
           onBack={() => setView({ screen: 'USER_DASHBOARD' })}
           onContact={handleContact}
-          onBookNow={handleBookNow} 
+          onBookNow={handleBookNow}
+          allJobRequests={jobRequests}
           t={t}
         />;
       case 'BOOKING':
@@ -2558,6 +2559,8 @@ const AppInner: React.FC = () => {
           worker={view.worker} 
           user={currentUser as User}
           allJobRequests={jobRequests}
+          initialDate={view.date}
+          initialTime={view.time}
           onBack={() => setView({ screen: 'WORKER_PROFILE', worker: view.worker })} 
           onSubmit={handleBookingSubmit}
           t={t}

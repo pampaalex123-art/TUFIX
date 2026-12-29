@@ -1,8 +1,19 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Worker, User, JobRequest, Coordinates } from '../../types';
-import { appLocale, formatTime12hr, generateSlotsForDate, isSlotPastOnDate, shiftCalendarMonth, toLocalDateString, workerHasSlotsOnDate } from '../../utils/time';
+import {
+  appLocale,
+  calendarDateFromYmd,
+  marketCalendarDate,
+  marketDateString,
+  shiftCalendarMonth,
+  toLocalDateString,
+  workerHasSlotsOnDate,
+} from '../../utils/time';
+import { classifySlotsForDate, decideSlotAfterBusyLookup, fetchWorkerBusyTimes } from '../../utils/bookingSlots';
+import { usableSavedAddress, usableSavedCoordinates } from '../../utils/bookingLocation';
 import { formatCurrency } from '../../constants';
 import LocationPicker from '../shared/LocationPicker';
+import BookingSlotGrid from '../common/BookingSlotGrid';
 import { useDialog } from '../common/Dialog';
 
 interface BookingScreenProps {
@@ -12,6 +23,9 @@ interface BookingScreenProps {
   onBack: () => void;
   onSubmit: (details: { worker: Worker; date: string; time: string; description: string; location: string; coordinates: Coordinates; }) => void;
   t: (key: string, replacements?: Record<string, string | number>) => string;
+  previewBusyTimes?: Record<string, string[]>;
+  initialDate?: string;
+  initialTime?: string;
 }
 
 
@@ -24,32 +38,93 @@ const formatDateForInput = (date: Date): string => toLocalDateString(date);
 
 const ACTIVE_BOOKING_STATUSES = new Set(['pending', 'accepted', 'in_progress', 'worker_completed']);
 
+const calendarGridHasAvailability = (
+  calendarDate: Date,
+  availability: Worker['availability'],
+  overrides: Worker['availabilityOverrides'],
+) => {
+  const year = calendarDate.getFullYear();
+  const month = calendarDate.getMonth();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const today = marketDateString();
+  for (let day = 1; day <= daysInMonth; day++) {
+    const date = new Date(year, month, day);
+    if (toLocalDateString(date) < today) continue;
+    if (workerHasSlotsOnDate(availability, overrides, date)) return true;
+  }
+  return false;
+};
 
-const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobRequests, onBack, onSubmit, t }) => {
+
+const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobRequests, onBack, onSubmit, t, previewBusyTimes, initialDate, initialTime }) => {
   const { showAlert } = useDialog();
-  const [calendarDate, setCalendarDate] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [selectedTime, setSelectedTime] = useState('');
+  const parsedInitialDate = initialDate ? calendarDateFromYmd(initialDate) : null;
+  const [calendarDate, setCalendarDate] = useState(() => parsedInitialDate || marketCalendarDate());
+  const [selectedDate, setSelectedDate] = useState<Date | null>(parsedInitialDate);
+  const [selectedTime, setSelectedTime] = useState(initialTime || '');
   const [description, setDescription] = useState('');
-  const [location, setLocation] = useState(user.location || '');
-  const [coordinates, setCoordinates] = useState<Coordinates | undefined>(user.coordinates);
-  
-  const availableSlots = useMemo(() => {
+  const [location, setLocation] = useState(usableSavedAddress(user.location));
+  const [coordinates, setCoordinates] = useState<Coordinates | undefined>(usableSavedCoordinates(user.coordinates));
+  const [remoteBusyTimes, setRemoteBusyTimes] = useState<string[]>([]);
+  const [busyLoadError, setBusyLoadError] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const workerAvailability = worker.availability || {};
+  const workerOverrides = worker.availabilityOverrides || {};
+
+  const ownBusyTimes = useMemo(() => {
     if (!selectedDate) return [];
-
     const dateString = formatDateForInput(selectedDate);
-    const allPossibleSlots = generateSlotsForDate(worker.availability, worker.availabilityOverrides, selectedDate);
-
-    const bookedTimes = (allJobRequests || [])
-      .filter(job => 
-          job.workerId === worker.id && 
-          job.date === dateString && 
+    return (allJobRequests || [])
+      .filter(job =>
+          job.workerId === worker.id &&
+          job.date === dateString &&
           ACTIVE_BOOKING_STATUSES.has(job.status)
       )
-      .map(job => job.time);
-    
-    return allPossibleSlots.filter(slot => !bookedTimes.includes(slot) && !isSlotPastOnDate(selectedDate, slot));
-  }, [selectedDate, worker, allJobRequests]);
+      .map(job => job.time)
+      .filter(Boolean);
+  }, [selectedDate, worker.id, allJobRequests]);
+
+  useEffect(() => {
+    setRemoteBusyTimes([]);
+    setBusyLoadError(false);
+    if (!selectedDate) return;
+    const dateString = formatDateForInput(selectedDate);
+    if (previewBusyTimes) {
+      setRemoteBusyTimes(previewBusyTimes[dateString] || []);
+      return;
+    }
+    let cancelled = false;
+    fetchWorkerBusyTimes(worker.id, dateString)
+      .then((result) => {
+        if (!cancelled) setRemoteBusyTimes(result.busyTimes);
+      })
+      .catch(() => {
+        if (!cancelled) setBusyLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate, worker.id, previewBusyTimes]);
+
+  const slotChoices = useMemo(() => {
+    if (!selectedDate) return [];
+    const busyTimes = [...ownBusyTimes, ...remoteBusyTimes];
+    return classifySlotsForDate({
+      availability: workerAvailability,
+      overrides: workerOverrides,
+      date: selectedDate,
+      busyTimes,
+    });
+  }, [selectedDate, workerAvailability, workerOverrides, ownBusyTimes, remoteBusyTimes]);
+
+  const selectableSlots = slotChoices.filter((slot) => slot.status === 'available');
+
+  useEffect(() => {
+    if (!selectedTime) return;
+    const chosen = slotChoices.find((slot) => slot.time === selectedTime);
+    if (chosen && chosen.status !== 'available') setSelectedTime('');
+  }, [slotChoices, selectedTime]);
 
   const calendarGrid = useMemo(() => {
     const year = calendarDate.getFullYear();
@@ -71,33 +146,71 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
   const handleDateSelect = (date: Date) => {
     setSelectedDate(date);
     setSelectedTime('');
+    setRemoteBusyTimes([]);
+    setBusyLoadError(false);
   };
   
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDate || !selectedTime || !description.trim() || !coordinates) {
+    if (!selectedDate || !selectedTime || !description.trim() || !coordinates || !location.trim()) {
       showAlert(t('please select a date time provide a description and choose a location'));
       return;
     }
-    if (isSlotPastOnDate(selectedDate, selectedTime)) {
-      showAlert(t('please select a date time provide a description and choose a location'));
+    const chosen = slotChoices.find((slot) => slot.time === selectedTime);
+    if (!chosen || chosen.status !== 'available') {
+      showAlert(t('slot no longer available'));
       return;
     }
-    onSubmit({ 
-      worker, 
-      date: formatDateForInput(selectedDate), 
-      time: selectedTime, 
-      description,
-      location,
-      coordinates
-    });
+    const dateString = formatDateForInput(selectedDate);
+    const knownBusyTimes = [...ownBusyTimes, ...remoteBusyTimes, ...((previewBusyTimes && previewBusyTimes[dateString]) || [])];
+    setSubmitting(true);
+    try {
+      if (!previewBusyTimes) {
+        try {
+          const latest = await fetchWorkerBusyTimes(worker.id, dateString, selectedTime);
+          const decision = decideSlotAfterBusyLookup({
+            selectedTime,
+            lookupFailed: false,
+            lookupBusyTimes: latest.busyTimes,
+            lookupSlotFree: latest.slotFree,
+            knownBusyTimes,
+          });
+          if (decision === 'refuse') {
+            setRemoteBusyTimes(latest.busyTimes);
+            setSelectedTime('');
+            showAlert(t('slot no longer available'));
+            return;
+          }
+        } catch {
+          const decision = decideSlotAfterBusyLookup({
+            selectedTime,
+            lookupFailed: true,
+            knownBusyTimes,
+          });
+          if (decision === 'refuse') {
+            setSelectedTime('');
+            showAlert(t('slot no longer available'));
+            return;
+          }
+        }
+      } else if (knownBusyTimes.includes(selectedTime)) {
+        showAlert(t('slot no longer available'));
+        return;
+      }
+      onSubmit({ 
+        worker, 
+        date: dateString, 
+        time: selectedTime, 
+        description,
+        location,
+        coordinates
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
   
-  const isDateInPast = (date: Date) => {
-      const today = new Date();
-      today.setHours(0,0,0,0);
-      return date < today;
-  }
+  const isDateInPast = (date: Date) => toLocalDateString(date) < marketDateString();
 
   return (
     <div className="container mx-auto max-w-4xl">
@@ -116,6 +229,11 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
           </p>
         </div>
 
+        <div>
+          <h2 className="text-xl font-bold text-black mb-4">{t('availability')}</h2>
+          {!calendarGridHasAvailability(calendarDate, workerAvailability, workerOverrides) ? (
+            <p className="text-sm text-amber-700 mb-3">{t('no availability this day')}</p>
+          ) : null}
         <div className="border-t border-slate-200 pt-6 grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
             {/* Calendar */}
             <div>
@@ -130,7 +248,7 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
                     <div className="grid grid-cols-7 gap-1">
                         {calendarGrid.map(({ date, isCurrentMonth }, index) => {
                              const isPast = isDateInPast(date);
-                             const isUnavailable = !workerHasSlotsOnDate(worker.availability, worker.availabilityOverrides, date);
+                             const isUnavailable = !workerHasSlotsOnDate(workerAvailability, workerOverrides, date);
                              const isSelected = isSameDay(date, selectedDate);
                              const isDisabled = !isCurrentMonth || isPast || isUnavailable;
                              let dayClasses = "w-8 h-8 sm:w-10 sm:h-10 mx-auto flex items-center justify-center rounded-lg text-xs sm:text-sm transition-colors ";
@@ -152,24 +270,23 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
                  <div className="p-3 sm:p-4 border rounded-lg border-slate-200 min-h-[200px] sm:min-h-[280px]">
                     {!selectedDate ? (
                         <div className="flex items-center justify-center h-full text-black text-sm">{t('please select date')}</div>
-                    ) : availableSlots.length === 0 ? (
-                        <div className="flex items-center justify-center h-full text-black text-sm">{t('no slots available')}</div>
+                    ) : slotChoices.length === 0 ? (
+                        <div className="flex items-center justify-center h-full text-black text-sm text-center px-3">{t('no availability this day')}</div>
                     ) : (
-                       <div className="grid grid-cols-3 sm:grid-cols-3 gap-2">
-                            {availableSlots.map(slot => (
-                                <button
-                                    type="button"
-                                    key={slot}
-                                    onClick={() => setSelectedTime(slot)}
-                                    className={`p-2 rounded-md text-[10px] sm:text-sm font-semibold transition ${selectedTime === slot ? 'bg-purple-600 text-white' : 'bg-slate-100 hover:bg-purple-100'}`}
-                                >
-                                    {formatTime12hr(slot)}
-                                </button>
-                            ))}
-                       </div>
+                       <>
+                       {busyLoadError ? <p className="text-xs text-amber-700 mb-2">{t('busy times fallback')}</p> : null}
+                       {selectableSlots.length === 0 ? <p className="text-xs text-slate-600 mb-2">{t('no slots available')}</p> : null}
+                       <BookingSlotGrid
+                            slots={slotChoices}
+                            selectedTime={selectedTime}
+                            t={t}
+                            onSelectAvailable={setSelectedTime}
+                       />
+                       </>
                     )}
                  </div>
             </div>
+        </div>
         </div>
 
         <div>
@@ -180,8 +297,8 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
         <div>
           <label className="block text-lg font-medium mb-2 text-black">{t('job_location')}</label>
           <LocationPicker
-            initialAddress={location}
-            initialCoordinates={coordinates}
+            initialAddress={usableSavedAddress(user.location)}
+            initialCoordinates={usableSavedCoordinates(user.coordinates)}
             onLocationSelect={(addr, coords) => {
               setLocation(addr);
               setCoordinates(coords);
@@ -189,13 +306,13 @@ const BookingScreen: React.FC<BookingScreenProps> = ({ worker, user, allJobReque
             t={t}
           />
           {!coordinates && (
-            <p className="mt-2 text-sm text-amber-700">{t('map tap select')}</p>
+            <p className="mt-2 text-sm text-amber-700">{t('enter job address')}</p>
           )}
         </div>
         
         <div className="pt-5 flex justify-end space-x-3">
           <button type="button" onClick={onBack} className="bg-slate-200 font-bold py-2 px-4 rounded-lg text-black">{t('cancel')}</button>
-          <button type="submit" className="bg-purple-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-purple-700 disabled:bg-slate-400" disabled={!selectedDate || !selectedTime || !description.trim() || !coordinates}>{t('submit request')}</button>
+          <button type="submit" className="bg-purple-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-purple-700 disabled:bg-slate-400" disabled={submitting || !selectedDate || !selectedTime || !description.trim() || !coordinates}>{t('submit request')}</button>
         </div>
       </form>
     </div>

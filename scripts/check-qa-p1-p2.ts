@@ -99,7 +99,8 @@ function checkPastSlots() {
 
   const booking = source('components/user/BookingScreen.tsx');
   assert(booking.includes('in_progress') && booking.includes('worker_completed'), 'active in-progress jobs still lock slots');
-  assert(booking.includes('isSlotPastOnDate'), 'booking screen filters past slots for today');
+  assert(booking.includes('classifySlotsForDate'), 'booking screen classifies slots for the selected date');
+  assert(source('utils/bookingSlots.ts').includes('isSlotPastOnMarketDate'), 'booking slots filter past times on the Bolivia market clock');
 }
 
 function checkPaymentAndDisputeGuards() {

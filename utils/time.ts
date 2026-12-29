@@ -53,6 +53,63 @@ export const toLocalDateString = (date: Date): string => {
   return `${year}-${month}-${day}`;
 };
 
+/** Santa Cruz / Bolivia market clock. Booking calendars use this zone, not UTC. */
+export const MARKET_TIMEZONE = 'America/La_Paz';
+
+type MarketDateTimeParts = {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+};
+
+export function marketDateTimeParts(now: Date = new Date(), timeZone: string = MARKET_TIMEZONE): MarketDateTimeParts {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const read = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value);
+  return {
+    year: read('year'),
+    month: read('month'),
+    day: read('day'),
+    hour: read('hour'),
+    minute: read('minute'),
+  };
+}
+
+export function marketDateString(now: Date = new Date(), timeZone: string = MARKET_TIMEZONE): string {
+  const { year, month, day } = marketDateTimeParts(now, timeZone);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Local calendar Date for the market's current day, so getDay() matches Bolivia. */
+export function marketCalendarDate(now: Date = new Date(), timeZone: string = MARKET_TIMEZONE): Date {
+  const { year, month, day } = marketDateTimeParts(now, timeZone);
+  return new Date(year, month - 1, day);
+}
+
+/**
+ * Parse YYYY-MM-DD as a local calendar date.
+ * `new Date('YYYY-MM-DD')` is UTC midnight and can shift the weekday west of UTC.
+ */
+export function calendarDateFromYmd(ymd: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((ymd || '').trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date;
+}
+
 export const addLocalDays = (date: Date, days: number): Date =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
@@ -69,6 +126,18 @@ export const isSlotPastOnDate = (date: Date, slot: string, now: Date = new Date(
   const slotMinutes = parseClockMinutes(slot);
   if (slotMinutes === null) return false;
   return slotMinutes <= now.getHours() * 60 + now.getMinutes();
+};
+
+/** Past-slot check on the Bolivia market clock, including days already over in La Paz. */
+export const isSlotPastOnMarketDate = (date: Date, slot: string, now: Date = new Date()): boolean => {
+  const dateString = toLocalDateString(date);
+  const today = marketDateString(now);
+  if (dateString < today) return true;
+  if (dateString !== today) return false;
+  const slotMinutes = parseClockMinutes(slot);
+  if (slotMinutes === null) return false;
+  const parts = marketDateTimeParts(now);
+  return slotMinutes <= parts.hour * 60 + parts.minute;
 };
 
 export const formatTime12hr = (time24: string, language?: string): string => {
