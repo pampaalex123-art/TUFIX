@@ -3,6 +3,7 @@ import { User, Worker } from '../../types';
 import StarRating from '../common/StarRating';
 import AvailabilityCalendar from '../common/AvailabilityCalendar';
 import { formatCurrency } from '../../constants';
+import { asArray, safeRating } from '../../utils/profileSafe';
 
 interface WorkerProfileProps {
   worker: Worker;
@@ -13,6 +14,10 @@ interface WorkerProfileProps {
 }
 
 const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact, onBookNow, t }) => {
+  const jobTypes = asArray<string>(worker.jobTypes);
+  const regions = asArray<string>(worker.regions);
+  const reviews = asArray<Worker['reviews'][number]>(worker.reviews);
+  const rating = safeRating(worker.rating);
   return (
     <div className="container mx-auto max-w-6xl">
         <button onClick={onBack} className="flex items-center text-black hover:text-purple-600 font-semibold mb-6 transition-colors">
@@ -32,10 +37,10 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact
               <p className="text-black mt-2">{worker.location}</p>
               <div className="flex items-center mt-2 space-x-4 justify-center md:justify-start">
                 <div className="flex items-center">
-                  <StarRating rating={worker.rating} />
-                  <span className="text-black ml-2 font-semibold">{worker.rating.toFixed(1)}</span>
+                  <StarRating rating={rating} />
+                  <span className="text-black ml-2 font-semibold">{rating.toFixed(1)}</span>
                 </div>
-                <span className="text-black">({(worker.reviews || []).length} {t('reviews')})</span>
+                <span className="text-black">({reviews.length} {t('reviews')})</span>
               </div>
               <p className="text-xl sm:text-2xl font-bold text-black mt-4">{worker.avgJobCost ? formatCurrency(worker.avgJobCost.amount, worker.avgJobCost.currency) : t('price not available')}<span className="text-sm sm:text-base font-normal text-black"> {t('job avg')}</span></p>
             </div>
@@ -63,16 +68,16 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact
                 <div>
                     <h2 className="text-xl font-bold text-black mb-4">{t('availability')}</h2>
                     <AvailabilityCalendar 
-                        availability={worker.availability} 
+                        availability={worker.availability || {}} 
                         availabilityOverrides={worker.availabilityOverrides}
                         t={t}
                     />
                 </div>
-                {worker.jobTypes && worker.jobTypes.length > 0 && (
+                {jobTypes.length > 0 && (
                     <div>
                         <h3 className="text-xl font-bold text-black mb-3">{t('job specialties')}</h3>
                         <div className="flex flex-wrap gap-2">
-                        {worker.jobTypes.map(jobType => (
+                        {jobTypes.map(jobType => (
                             <span key={jobType} className="bg-purple-100 text-purple-800 text-sm font-medium px-3 py-1 rounded-full">{t(jobType)}</span>
                         ))}
                         </div>
@@ -81,7 +86,7 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact
                 <div>
                     <h3 className="text-xl font-bold text-black mb-3">{t('service areas')}</h3>
                     <div className="flex flex-wrap gap-2">
-                    {(worker.regions || []).map(region => (
+                    {regions.map(region => (
                         <span key={region} className="bg-slate-200 text-black text-sm font-medium px-3 py-1 rounded-full">{region}</span>
                     ))}
                     </div>
@@ -93,9 +98,9 @@ const WorkerProfile: React.FC<WorkerProfileProps> = ({ worker, onBack, onContact
         <div className="bg-slate-50 border-t border-slate-200 p-8">
           <h2 className="text-2xl font-bold text-black mb-6">{t('reviews')}</h2>
           <div className="space-y-6">
-            {(worker.reviews || []).length > 0 ? worker.reviews.map((review, index) => (
+            {reviews.length > 0 ? reviews.map((review, index) => (
               <div key={index} className="flex space-x-4">
-                <img className="w-12 h-12 rounded-full object-cover" src={`https://picsum.photos/seed/${review.author.replace(/\s/g, '')}/100`} alt={review.author} />
+                <img className="w-12 h-12 rounded-full object-cover" src={`https://picsum.photos/seed/${(review.author || '').replace(/\s/g, '')}/100`} alt={review.author} />
                 <div>
                   <div className="flex items-center justify-between">
                      <p className="font-bold text-black">{review.author}</p>

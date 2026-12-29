@@ -43,7 +43,7 @@ const InvoiceCard: React.FC<InvoiceCardProps> = ({ invoice, userType, onPay, onV
       </div>
       <div className="p-3">
         <div className="space-y-1 border-b pb-2 mb-2">
-            {invoice.items.map((item, index) => (
+            {(invoice.items || []).map((item, index) => (
                 <div key={index} className="flex justify-between text-sm">
                     <span className="text-black">{item.description}</span>
                     <span className="text-black">{formatCurrency(item.amount, invoice.currency)}</span>

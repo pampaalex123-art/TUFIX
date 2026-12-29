@@ -25,7 +25,7 @@ const UserProfileEdit: React.FC<UserProfileEditProps> = ({ user, onSave, onBack,
 
   const initialCity = React.useMemo(() => {
     if (!user.location || user.location === 'New City, NC') return '';
-    return user.location.split(',')[0].trim();
+    return String(user.location).split(',')[0].trim();
   }, [user.location]);
 
   const [city, setCity] = useState(initialCity);
