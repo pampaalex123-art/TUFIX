@@ -162,8 +162,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
-      <div className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm modal-overlay flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
+      <div className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] shadow-2xl flex flex-col modal-sheet overflow-hidden">
 
         {/* Header */}
         <div className="p-5 border-b border-gray-100 flex items-center justify-between">
@@ -260,7 +260,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ invoice, job, onClose, onCo
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-gray-100 space-y-3">
+        <div className="p-6 border-t border-gray-100 space-y-3 flex-shrink-0 modal-footer-safe">
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
               {error}

@@ -120,7 +120,7 @@ const AdminDisputeResolutionScreen: React.FC<AdminDisputeResolutionScreenProps> 
             </div>
 
             {isResolveModalOpen && (
-                <div className="fixed inset-0 bg-black bg-opacity-60 z-50 flex items-center justify-center p-4">
+                <div className="fixed inset-0 bg-black bg-opacity-60 modal-overlay flex items-center justify-center p-4">
                     <div className="bg-white rounded-xl shadow-lg w-full max-lg p-6">
                         <h2 className="text-2xl font-bold mb-4 text-black">{t('final_resolution')}</h2>
                         <div className="space-y-4">

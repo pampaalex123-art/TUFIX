@@ -120,6 +120,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
 
         return (workers || []).filter(worker => {
             if (worker.verificationStatus !== 'approved') return false; // Only show approved workers
+            if (!(worker.name || '').trim() && !(worker.email || '').trim()) return false;
 
             // Filter workers by matching country
             if (currentUserCountry) {
@@ -199,7 +200,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
 
     return (
         <div className="container mx-auto">
-            <h1 className="text-3xl font-bold text-black mb-6">{t('find a service')}</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-black mb-6 break-words">{t('find a service')}</h1>
             
             <div className="mb-8 relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -243,7 +244,7 @@ const UserDashboard: React.FC<UserDashboardProps> = ({
             </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-xl shadow-sm p-6 mb-8">
-                <h2 className="text-2xl font-bold text-black mb-4">{t('find a professional')}</h2>
+                <h2 className="text-xl sm:text-2xl font-bold text-black mb-4 break-words">{t('find a professional')}</h2>
 
                 {!selectedSuperCategory ? (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

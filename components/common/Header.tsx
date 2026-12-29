@@ -50,8 +50,8 @@ const Header: React.FC<HeaderProps> = ({ user, userType, onLogout, onSwitchRole,
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
       <div className="container mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex items-center">
+        <div className="flex items-center justify-between gap-2 min-h-16 py-2">
+          <div className="flex items-center min-w-0">
             <button onClick={() => onNavigate('dashboard')} className="flex-shrink-0 flex items-center space-x-2">
               <svg className="h-8 w-8" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
                 <defs>
@@ -73,11 +73,11 @@ const Header: React.FC<HeaderProps> = ({ user, userType, onLogout, onSwitchRole,
                 <rect x="52" y="18" width="10" height="64" fill="white" rx="1"/>
                 <rect x="52" y="46" width="28" height="10" fill="white" rx="1"/>
               </svg>
-              <span className="font-bold text-xl text-black">TUFIX</span>
+              <span className="font-bold text-lg sm:text-xl text-black">TUFIX</span>
             </button>
           </div>
 
-          <div className="flex items-center space-x-2 sm:space-x-4">
+          <div className="flex items-center justify-end flex-wrap gap-2 sm:gap-4 min-w-0">
              {/* Language Selector */}
             <div className="relative" ref={langMenuRef}>
               <button 
@@ -96,7 +96,7 @@ const Header: React.FC<HeaderProps> = ({ user, userType, onLogout, onSwitchRole,
             </div>
 
             {user && onSwitchRole && (
-              <button onClick={onSwitchRole} className="text-xs font-bold text-black hover:text-purple-600 transition-colors uppercase tracking-widest">
+              <button onClick={onSwitchRole} className="text-[10px] sm:text-xs font-bold text-black hover:text-purple-600 transition-colors uppercase tracking-wide sm:tracking-widest whitespace-nowrap">
                 {t('switch role')}
               </button>
             )}

@@ -165,8 +165,8 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
   const seconds = String(secondsLeft % 60).padStart(2, '0');
 
   if (step === 'qr') return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm modal-overlay flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] shadow-2xl flex flex-col modal-sheet overflow-hidden">
         <div className="p-5 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
           <div>
             <h2 className="text-lg font-bold text-gray-900">{t('qr pay title')}</h2>
@@ -258,7 +258,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
           </div>
         </div>
 
-        <div className="p-5 border-t border-gray-100 space-y-2 flex-shrink-0">
+        <div className="p-5 border-t border-gray-100 space-y-2 flex-shrink-0 modal-footer-safe">
           {submitError && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
               {submitError}
@@ -289,8 +289,8 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
   );
 
   if (step === 'confirm') return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm modal-overlay flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] shadow-2xl flex flex-col modal-sheet overflow-hidden">
         <div className="p-5 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
           <h2 className="text-lg font-bold text-gray-900">{t('qr confirm title')}</h2>
           <button onClick={onClose} className="p-2 bg-gray-50 rounded-full text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
@@ -339,7 +339,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
           </div>
         </div>
 
-        <div className="p-5 border-t border-gray-100 space-y-2 flex-shrink-0">
+        <div className="p-5 border-t border-gray-100 space-y-2 flex-shrink-0 modal-footer-safe">
           <button onClick={handleFinalConfirm}
             className="w-full bg-green-600 text-white font-bold py-4 rounded-2xl hover:bg-green-700 flex items-center justify-center gap-2 shadow-lg shadow-green-200">
             <Check className="w-5 h-5" />
@@ -355,7 +355,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
   );
 
   if (step === 'pending') return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm modal-overlay flex items-center justify-center p-4">
       <div className="bg-white w-full max-w-sm rounded-[24px] shadow-2xl p-8 text-center">
         <div className="w-24 h-24 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-6">
           <Check className="w-12 h-12 text-yellow-600" />
@@ -376,7 +376,7 @@ const BoliviaPaymentModal: React.FC<BoliviaPaymentModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm modal-overlay flex items-center justify-center p-4">
       <div className="bg-white w-full max-w-sm rounded-[24px] shadow-2xl p-8 text-center">
         <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6 animate-bounce">
           <Check className="w-12 h-12 text-green-600" />

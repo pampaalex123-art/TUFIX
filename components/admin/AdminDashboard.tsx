@@ -9,6 +9,12 @@ import AdminCentralQrSettings from './AdminCentralQrSettings';
 import { useToast } from '../common/Toast';
 import { useDialog } from '../common/Dialog';
 import { formatDistanceToNow } from '../../utils/time';
+import {
+    formatProfileDate,
+    isCompleteProfile,
+    isEmptyProfileStub,
+    profileDisplayName,
+} from '../../utils/profileRecords';
 import { apiUrl, authorizedJsonHeaders } from '../../utils/api';
 
 // --- HELPER FUNCTIONS for CSV Download ---
@@ -223,19 +229,23 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
     const workerAnalytics = useMemo(() => {
         const categoryCounts = new Map<ServiceCategory, number>();
         SERVICE_CATEGORIES.forEach(cat => categoryCounts.set(cat.name, 0));
-        workers.forEach(worker => categoryCounts.set(worker.service, (categoryCounts.get(worker.service) || 0) + 1));
-        const totalWorkers = workers.length;
+        workers.filter(isCompleteProfile).forEach(worker => categoryCounts.set(worker.service, (categoryCounts.get(worker.service) || 0) + 1));
+        const totalWorkers = workers.filter(isCompleteProfile).length;
         const colors = ['#8B5CF6', '#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#EC4899', '#6366F1', '#14B8A6'];
         return Array.from(categoryCounts.entries()).map(([category, count], index) => ({
             category, count, percentage: totalWorkers > 0 ? ((count / totalWorkers) * 100).toFixed(1) : '0.0', color: colors[index % colors.length]
         })).sort((a, b) => b.count - a.count);
     }, [workers]);
 
-    const usersWithStats = useMemo(() => (users || []).map(user => ({ ...user, jobsRequested: (allJobs || []).filter(job => job.user?.id === user.id).length })), [users, allJobs]);
-    const workersWithStats = useMemo(() => (workers || []).map(worker => {
+    const completeUsers = useMemo(() => (users || []).filter(isCompleteProfile), [users]);
+    const completeWorkers = useMemo(() => (workers || []).filter(isCompleteProfile), [workers]);
+    const incompleteUsers = useMemo(() => (users || []).filter(user => !isCompleteProfile(user)), [users]);
+    const incompleteWorkers = useMemo(() => (workers || []).filter(worker => !isCompleteProfile(worker)), [workers]);
+    const usersWithStats = useMemo(() => completeUsers.map(user => ({ ...user, jobsRequested: (allJobs || []).filter(job => job.user?.id === user.id).length })), [completeUsers, allJobs]);
+    const workersWithStats = useMemo(() => completeWorkers.map(worker => {
         const completed = (allJobs || []).filter(j => j.workerId === worker.id && j.status === 'completed');
         return { ...worker, jobsCompleted: completed.length, totalEarnings: completed.reduce((sum, j) => sum + (j.finalPrice || 0), 0) };
-    }), [workers, allJobs]);
+    }), [completeWorkers, allJobs]);
 
     const filteredAndSortedClients = useMemo(() => {
         let filtered = (usersWithStats || []).filter(user => {
@@ -384,7 +394,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             name: client.name,
             email: client.email,
             location: client.location,
-            phone: `${client.phoneNumber.code} ${client.phoneNumber.number}`,
+            phone: `${client.phoneNumber?.code || ''} ${client.phoneNumber?.number || ''}`.trim(),
             id_number: client.idNumber,
             rating: client.rating,
             reviews_count: (client.reviews || []).length,
@@ -403,7 +413,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             email: worker.email,
             service: worker.service,
             location: worker.location,
-            phone: `${worker.phoneNumber.code} ${worker.phoneNumber.number}`,
+            phone: `${worker.phoneNumber?.code || ''} ${worker.phoneNumber?.number || ''}`.trim(),
             id_number: worker.idNumber,
             rating: worker.rating,
             reviews_count: (worker.reviews || []).length,
@@ -480,15 +490,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                 </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                <StatCard title={t('total clients')} value={users.length} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M17 20v-2a3 3 0 00-3-3H10a3 3 0 00-3 3v2m7-10a3 3 0 11-6 0 3 3 0 016 0zm-7 4a3 3 0 11-6 0 3 3 0 016 0z" /></svg>} />
-                <StatCard title={t('total workers')} value={workers.length} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7.864 4.243A7.5 7.5 0 0119.5 12c0 2.42-.943 4.638-2.464 6.313M15.75 10.5a3 3 0 01-3 3M15.75 10.5a3 3 0 00-3-3M15.75 10.5V18m-4.5-3.375a3 3 0 01-3 3m3-3a3 3 0 00-3-3m3 3V18m-9-3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v6.75a1.5 1.5 0 001.5 1.5z" /></svg>} />
+                <StatCard title={t('total clients')} value={completeUsers.length} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M17 20v-2a3 3 0 00-3-3H10a3 3 0 00-3 3v2m7-10a3 3 0 11-6 0 3 3 0 016 0zm-7 4a3 3 0 11-6 0 3 3 0 016 0z" /></svg>} />
+                <StatCard title={t('total workers')} value={completeWorkers.length} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7.864 4.243A7.5 7.5 0 0119.5 12c0 2.42-.943 4.638-2.464 6.313M15.75 10.5a3 3 0 01-3 3M15.75 10.5a3 3 0 00-3-3M15.75 10.5V18m-4.5-3.375a3 3 0 01-3 3m3-3a3 3 0 00-3-3m3 3V18m-9-3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v6.75a1.5 1.5 0 001.5 1.5z" /></svg>} />
                 <StatCard title={t('jobs completed')} value={allJobs.filter(j=>j.status === 'completed').length} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>} />
                 <StatCard title={t('open disputes')} value={openDisputesCount} icon={<svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>} />
             </div>
             <p className="text-sm text-slate-600">
-                {t('verified workers')}: {workers.filter(w => w.verificationStatus === 'approved').length}
+                {t('verified workers')}: {completeWorkers.filter(w => w.verificationStatus === 'approved').length}
                 {' · '}
-                {t('unverified workers')}: {workers.filter(w => w.verificationStatus !== 'approved').length}
+                {t('unverified workers')}: {completeWorkers.filter(w => w.verificationStatus !== 'approved').length}
             </p>
             
             <div className="bg-white rounded-xl shadow-lg overflow-hidden">
@@ -540,7 +550,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                             <tbody className="divide-y divide-slate-200">{filteredAndSortedClients.map(user => <tr key={user.id} onClick={() => onSelectUser(user)} className="hover:bg-slate-50 cursor-pointer">
                                 <td className="px-6 py-4 flex items-center space-x-3"><img className="w-10 h-10 rounded-full" src={user.avatarUrl} alt={user.name}/><div><p className="font-medium text-black">{user.name}</p><p className="text-xs text-black">{user.email}</p></div></td>
                                 <td className="px-6 py-4">{user.location}</td><td className="px-6 py-4">{user.jobsRequested}</td>
-                                <td className="px-6 py-4">{new Date(user.signupDate).toLocaleDateString()}</td>
+                                <td className="px-6 py-4">{formatProfileDate(user.signupDate, t('unknown date'))}</td>
                                 <td className="px-6 py-4">
                                     <button 
                                         onClick={(e) => { 
@@ -558,11 +568,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                         <div className="sm:hidden divide-y divide-slate-200">
                             {filteredAndSortedClients.map(user => (
                                 <div key={user.id} onClick={() => onSelectUser(user)} className="p-4 space-y-3 active:bg-slate-50">
-                                    <div className="flex items-center space-x-4">
-                                        <img className="w-12 h-12 rounded-full" src={user.avatarUrl} alt={user.name}/>
-                                        <div className="flex-1">
-                                            <p className="font-bold text-black">{user.name}</p>
-                                            <p className="text-xs text-black opacity-60">{user.email}</p>
+                                    <div className="flex items-start gap-3">
+                                        <img className="w-12 h-12 rounded-full object-cover flex-shrink-0 bg-slate-100" src={user.avatarUrl || `https://picsum.photos/seed/${user.id}/200`} alt={user.name}/>
+                                        <div className="min-w-0 flex-1">
+                                            <p className="font-bold text-black break-words">{profileDisplayName(user, t('unnamed client'))}</p>
+                                            <p className="text-xs text-black opacity-60 break-all">{user.email}</p>
                                         </div>
                                         <button 
                                             onClick={(e) => { 
@@ -570,36 +580,51 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                                                 console.log('Mobile delete button clicked for client:', user.id);
                                                 setUserToDelete(user); 
                                             }}
-                                            className="text-red-600 hover:text-red-800 font-medium text-sm px-3 py-1 border border-red-200 rounded-lg"
+                                            className="text-red-600 hover:text-red-800 font-medium text-sm px-3 py-1 border border-red-200 rounded-lg flex-shrink-0"
                                         >
                                             {t('delete')}
                                         </button>
                                     </div>
-                                    <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                                        <div className="bg-slate-50 p-2 rounded">
+                                    <div className="grid grid-cols-1 gap-2 text-xs">
+                                        <div className="bg-slate-50 p-2 rounded flex flex-col gap-1">
                                             <p className="text-black opacity-60">{t('location')}</p>
-                                            <p className="font-bold text-black truncate">{user.location}</p>
+                                            <p className="font-bold text-black break-words">{user.location || t('no location')}</p>
                                         </div>
-                                        <div className="bg-slate-50 p-2 rounded">
-                                            <p className="text-black opacity-60">{t('jobs')}</p>
-                                            <p className="font-bold text-black">{user.jobsRequested}</p>
-                                        </div>
-                                        <div className="bg-slate-50 p-2 rounded">
-                                            <p className="text-black opacity-60">{t('joined')}</p>
-                                            <p className="font-bold text-black">{new Date(user.signupDate).toLocaleDateString()}</p>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <div className="bg-slate-50 p-2 rounded flex flex-col gap-1">
+                                                <p className="text-black opacity-60">{t('jobs')}</p>
+                                                <p className="font-bold text-black">{user.jobsRequested}</p>
+                                            </div>
+                                            <div className="bg-slate-50 p-2 rounded flex flex-col gap-1">
+                                                <p className="text-black opacity-60">{t('joined')}</p>
+                                                <p className="font-bold text-black">{formatProfileDate(user.signupDate, t('unknown date'))}</p>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
                             ))}
                         </div>
+                        {incompleteUsers.length > 0 && (
+                            <div className="p-4 border-t border-slate-200 space-y-3">
+                                <h3 className="font-bold text-black">{t('incomplete client records')} ({incompleteUsers.length})</h3>
+                                <p className="text-sm text-slate-600">{t('incomplete record note')}</p>
+                                {incompleteUsers.map(user => (
+                                    <div key={user.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-black space-y-1">
+                                        <p className="font-semibold">{isEmptyProfileStub(user) ? t('unnamed client') : profileDisplayName(user, t('unnamed client'))}</p>
+                                        <p className="break-all"><span className="opacity-60">{t('record id')}:</span> {user.id}</p>
+                                        <p><span className="opacity-60">{t('joined')}:</span> {formatProfileDate(user.signupDate, t('unknown date'))}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
                 
                 {activeTab === 'providers' && (
                     <div>
                         <div className="p-4 sm:p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:justify-between sm:items-center space-y-4 sm:space-y-0">
-                            <h2 className="text-lg sm:text-xl font-bold text-black">{t('provider management')} ({filteredAndSortedWorkers.length}{filteredAndSortedWorkers.length !== workers.length ? ` / ${workers.length}` : ''})</h2>
-                            <p className="text-sm text-slate-600 w-full">{t('verified workers')}: {workers.filter(w => w.verificationStatus === 'approved').length} · {t('unverified workers')}: {workers.filter(w => w.verificationStatus !== 'approved').length}</p>
+                            <h2 className="text-lg sm:text-xl font-bold text-black">{t('provider management')} ({filteredAndSortedWorkers.length}{filteredAndSortedWorkers.length !== completeWorkers.length ? ` / ${completeWorkers.length}` : ''})</h2>
+                            <p className="text-sm text-slate-600 w-full">{t('verified workers')}: {completeWorkers.filter(w => w.verificationStatus === 'approved').length} · {t('unverified workers')}: {completeWorkers.filter(w => w.verificationStatus !== 'approved').length}</p>
                             <button onClick={handleDownloadWorkers} className="bg-purple-100 text-purple-700 font-semibold py-2 px-4 rounded-lg hover:bg-purple-200 text-sm flex items-center justify-center space-x-2 w-full sm:w-auto">
                                 <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                   <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
@@ -633,10 +658,10 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                             </tr></thead>
                             <tbody className="divide-y divide-slate-200">{filteredAndSortedWorkers.map(worker => <tr key={worker.id} onClick={() => onSelectWorker(worker)} className="hover:bg-slate-50 cursor-pointer">
                                 <td className="px-6 py-4 flex items-center space-x-3"><img className="w-10 h-10 rounded-full" src={worker.avatarUrl} alt={worker.name}/><div><p className="font-medium text-black">{worker.name}</p><p className="text-xs text-black">{worker.email}</p></div></td>
-                                <td className="px-6 py-4"><span className="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">{t(worker.service)}</span></td>
+                                <td className="px-6 py-4"><span className="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">{worker.service ? t(worker.service) : t('no service')}</span></td>
                                 <td className="px-6 py-4">{worker.location}</td><td className="px-6 py-4">{(worker.rating || 0).toFixed(1)} ★</td>
                                 <td className="px-6 py-4">{worker.jobsCompleted}</td><td className="px-6 py-4">{formatCurrency(worker.totalEarnings || 0, worker.avgJobCost?.currency || 'BOB')}</td>
-                                <td className="px-6 py-4">{new Date(worker.signupDate).toLocaleDateString()}</td>
+                                <td className="px-6 py-4">{formatProfileDate(worker.signupDate, t('unknown date'))}</td>
                                 <td className="px-6 py-4">
                                     <button 
                                         onClick={(e) => { 
@@ -654,53 +679,64 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                         <div className="sm:hidden divide-y divide-slate-200">
                             {filteredAndSortedWorkers.map(worker => (
                                 <div key={worker.id} onClick={() => onSelectWorker(worker)} className="p-4 space-y-3 active:bg-slate-50">
-                                    <div className="flex items-start justify-between">
-                                        <div className="flex items-center space-x-3">
-                                            <img className="w-12 h-12 rounded-full" src={worker.avatarUrl} alt={worker.name}/>
-                                            <div>
-                                                <p className="font-bold text-black">{worker.name}</p>
-                                                <p className="text-xs text-black opacity-60">{worker.email}</p>
-                                            </div>
+                                    <div className="flex items-start gap-3">
+                                        <img className="w-12 h-12 rounded-full object-cover flex-shrink-0 bg-slate-100" src={worker.avatarUrl || `https://picsum.photos/seed/${worker.id}/200`} alt={worker.name}/>
+                                        <div className="min-w-0 flex-1">
+                                            <p className="font-bold text-black break-words">{profileDisplayName(worker, t('unnamed provider'))}</p>
+                                            <p className="text-xs text-black opacity-60 break-all">{worker.email}</p>
+                                            <span className="mt-2 inline-flex max-w-full px-2 py-1 text-[10px] font-bold rounded-full bg-green-100 text-green-800 uppercase break-words">{worker.service ? t(worker.service) : t('no service')}</span>
                                         </div>
-                                        <div className="flex flex-col items-end space-y-2">
-                                            <span className="px-2 py-1 text-[10px] font-bold rounded-full bg-green-100 text-green-800 uppercase">{t(worker.service)}</span>
-                                            <button 
-                                                onClick={(e) => { 
-                                                    e.stopPropagation(); 
-                                                    console.log('Mobile delete button clicked for provider:', worker.id);
-                                                    setWorkerToDelete(worker); 
-                                                }}
-                                                className="text-red-600 hover:text-red-800 font-medium text-xs px-2 py-1 border border-red-200 rounded"
-                                            >
-                                                {t('delete')}
-                                            </button>
-                                        </div>
+                                        <button 
+                                            onClick={(e) => { 
+                                                e.stopPropagation(); 
+                                                console.log('Mobile delete button clicked for provider:', worker.id);
+                                                setWorkerToDelete(worker); 
+                                            }}
+                                            className="text-red-600 hover:text-red-800 font-medium text-xs px-2 py-1 border border-red-200 rounded flex-shrink-0"
+                                        >
+                                            {t('delete')}
+                                        </button>
                                     </div>
-                                    <div className="grid grid-cols-2 gap-2 text-xs">
-                                        <div className="flex justify-between bg-slate-50 p-2 rounded">
+                                    <div className="grid grid-cols-1 gap-2 text-xs">
+                                        <div className="flex flex-col gap-1 bg-slate-50 p-2 rounded">
                                             <span className="text-black opacity-60">{t('location')}</span>
-                                            <span className="font-bold text-black truncate max-w-[100px]">{worker.location}</span>
+                                            <span className="font-bold text-black break-words">{worker.location || t('no location')}</span>
                                         </div>
-                                        <div className="flex justify-between bg-slate-50 p-2 rounded">
-                                            <span className="text-black opacity-60">{t('joined')}</span>
-                                            <span className="font-bold text-black">{new Date(worker.signupDate).toLocaleDateString()}</span>
-                                        </div>
-                                        <div className="flex justify-between bg-slate-50 p-2 rounded">
-                                            <span className="text-black opacity-60">{t('rating')}</span>
-                                            <span className="font-bold text-black">{(worker.rating || 0).toFixed(1)} ★</span>
-                                        </div>
-                                        <div className="flex justify-between bg-slate-50 p-2 rounded">
-                                            <span className="text-black opacity-60">{t('jobs done')}</span>
-                                            <span className="font-bold text-black">{worker.jobsCompleted}</span>
-                                        </div>
-                                        <div className="col-span-2 flex justify-between bg-slate-50 p-2 rounded">
-                                            <span className="text-black opacity-60">{t('earnings')}</span>
-                                            <span className="font-bold text-black">{formatCurrency(worker.totalEarnings || 0, worker.avgJobCost?.currency || 'BOB')}</span>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <div className="flex flex-col gap-1 bg-slate-50 p-2 rounded">
+                                                <span className="text-black opacity-60">{t('joined')}</span>
+                                                <span className="font-bold text-black">{formatProfileDate(worker.signupDate, t('unknown date'))}</span>
+                                            </div>
+                                            <div className="flex flex-col gap-1 bg-slate-50 p-2 rounded">
+                                                <span className="text-black opacity-60">{t('rating')}</span>
+                                                <span className="font-bold text-black">{(worker.rating || 0).toFixed(1)} ★</span>
+                                            </div>
+                                            <div className="flex flex-col gap-1 bg-slate-50 p-2 rounded">
+                                                <span className="text-black opacity-60">{t('jobs done')}</span>
+                                                <span className="font-bold text-black">{worker.jobsCompleted}</span>
+                                            </div>
+                                            <div className="flex flex-col gap-1 bg-slate-50 p-2 rounded">
+                                                <span className="text-black opacity-60">{t('earnings')}</span>
+                                                <span className="font-bold text-black break-words">{formatCurrency(worker.totalEarnings || 0, worker.avgJobCost?.currency || 'BOB')}</span>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
                             ))}
                         </div>
+                        {incompleteWorkers.length > 0 && (
+                            <div className="p-4 border-t border-slate-200 space-y-3">
+                                <h3 className="font-bold text-black">{t('incomplete provider records')} ({incompleteWorkers.length})</h3>
+                                <p className="text-sm text-slate-600">{t('incomplete record note')}</p>
+                                {incompleteWorkers.map(worker => (
+                                    <div key={worker.id} className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-black space-y-1">
+                                        <p className="font-semibold">{isEmptyProfileStub(worker) ? t('unnamed provider') : profileDisplayName(worker, t('unnamed provider'))}</p>
+                                        <p className="break-all"><span className="opacity-60">{t('record id')}:</span> {worker.id}</p>
+                                        <p><span className="opacity-60">{t('joined')}:</span> {formatProfileDate(worker.signupDate, t('unknown date'))}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
                 
@@ -715,12 +751,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                                         onClick={() => onSelectVerification(worker)} 
                                         className="w-full text-left p-3 flex items-center space-x-4 rounded-lg hover:bg-slate-100"
                                     >
-                                        <img className="w-12 h-12 rounded-full" src={worker.avatarUrl} alt={worker.name} />
-                                        <div className="flex-1">
-                                            <p className="font-bold text-black">{worker.name}</p>
-                                            <p className="text-sm text-black">{worker.email}</p>
+                                        <img className="w-12 h-12 rounded-full object-cover flex-shrink-0 bg-slate-100" src={worker.avatarUrl || `https://picsum.photos/seed/${worker.id}/200`} alt={worker.name} />
+                                        <div className="flex-1 min-w-0">
+                                            <p className="font-bold text-black break-words">{profileDisplayName(worker, t('unnamed provider'))}</p>
+                                            <p className="text-sm text-black break-all">{worker.email}</p>
                                         </div>
-                                        <div className="text-sm text-black">
+                                        <div className="text-sm text-black flex-shrink-0">
                                             <p>{t('submitted')} {formatDistanceToNow(worker.signupDate, t)}</p>
                                         </div>
                                         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-black" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
@@ -871,7 +907,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
                     />
                 )}
                 {activeTab === 'settings' && (
-                    <div className="p-8 space-y-8">
+                    <div className="p-4 sm:p-8 space-y-8">
                         <div>
                             <h2 className="text-2xl font-bold text-black mb-4">{t('financial settings')}</h2>
                             <AdminCentralQrSettings t={t} />
@@ -909,7 +945,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             </div>
 
             {showClearConfirm && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+                <div className="fixed inset-0 bg-black/50 flex items-center justify-center modal-overlay p-4">
                     <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-2xl">
                         <h3 className="text-xl font-bold text-black mb-4">{t('confirm clear all data')}</h3>
                         <p className="text-black mb-6">{t('clear all data warning')}</p>
@@ -935,7 +971,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             )}
 
             {userToDelete && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+                <div className="fixed inset-0 bg-black/50 flex items-center justify-center modal-overlay p-4">
                     <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-2xl">
                         <h3 className="text-xl font-bold text-black mb-4">Delete Client</h3>
                         <p className="text-black mb-6">Are you sure you want to delete client <strong>{userToDelete.name}</strong>? This action will remove them from the database and platform and cannot be undone.</p>
@@ -975,7 +1011,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ users, workers, allJobs
             )}
 
             {workerToDelete && (
-                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+                <div className="fixed inset-0 bg-black/50 flex items-center justify-center modal-overlay p-4">
                     <div className="bg-white rounded-xl p-6 max-w-md w-full shadow-2xl">
                         <h3 className="text-xl font-bold text-black mb-4">Delete Provider</h3>
                         <p className="text-black mb-6">Are you sure you want to delete provider <strong>{workerToDelete.name}</strong>? This action will remove them from the database and platform and cannot be undone.</p>

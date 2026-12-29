@@ -1,4 +1,5 @@
 import type { Availability, Review, User, Worker } from '../types';
+import { coerceProfileDateString } from './profileRecords';
 
 /** Older Firestore documents may omit array fields that newer screens map over. */
 export function asArray<T>(value: unknown): T[] {
@@ -34,6 +35,9 @@ export function normalizeWorker(worker: Worker): Worker {
     location: typeof worker.location === 'string' ? worker.location : '',
     bio: typeof worker.bio === 'string' ? worker.bio : '',
     name: typeof worker.name === 'string' ? worker.name : '',
+    email: typeof worker.email === 'string' ? worker.email : '',
+    signupDate: coerceProfileDateString(worker.signupDate),
+    lastLoginDate: coerceProfileDateString(worker.lastLoginDate),
   };
 }
 
@@ -45,5 +49,8 @@ export function normalizeUser(user: User): User {
     rating: safeRating(user.rating),
     location: typeof user.location === 'string' ? user.location : '',
     name: typeof user.name === 'string' ? user.name : '',
+    email: typeof user.email === 'string' ? user.email : '',
+    signupDate: coerceProfileDateString(user.signupDate),
+    lastLoginDate: coerceProfileDateString(user.lastLoginDate),
   };
 }

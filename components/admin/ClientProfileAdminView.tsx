@@ -3,6 +3,7 @@ import { User, JobRequest, Worker, Message, Invoice } from '../../types';
 import StarRating from '../common/StarRating';
 import { formatCurrency } from '../../constants';
 import { asArray, safeRating } from '../../utils/profileSafe';
+import { formatProfileDate } from '../../utils/profileRecords';
 
 interface ClientProfileAdminViewProps {
   user: User;
@@ -15,7 +16,7 @@ interface ClientProfileAdminViewProps {
   t: (key: string) => string;
 }
 
-const formatDate = (dateString: string) => new Date(dateString).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+const formatDate = (dateString: string, fallback: string) => formatProfileDate(dateString, fallback);
 
 const getStatusBadge = (status: JobRequest['status'], t: (key: string) => string) => {
     const baseClasses = "text-xs font-medium px-2.5 py-0.5 rounded-full";
@@ -64,8 +65,8 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
             <div className="flex flex-col md:flex-row md:items-center space-y-6 md:space-y-0 md:space-x-8">
                 <img className="w-24 h-24 rounded-full object-cover ring-4 ring-purple-100" src={user.avatarUrl} alt={user.name} />
                 <div className="flex-grow">
-                  <h1 className="text-3xl font-bold text-black">{user.name}</h1>
-                  <p className="text-md text-black opacity-70 mt-1">{user.email}</p>
+                  <h1 className="text-3xl font-bold text-black break-words">{user.name || t('unnamed client')}</h1>
+                  <p className="text-md text-black opacity-70 mt-1 break-all">{user.email}</p>
                   <p className="text-sm text-black opacity-60 mt-2">{user.location}</p>
                   <div className="flex items-center mt-2 space-x-2">
                     <StarRating rating={safeRating(user.rating)} />
@@ -74,8 +75,8 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
                   </div>
                 </div>
                 <div className="text-sm text-black opacity-80 self-start md:self-center">
-                    <p><strong>{t('joined_label')}</strong> {formatDate(user.signupDate)}</p>
-                    <p><strong>{t('last_seen_label')}</strong> {formatDate(user.lastLoginDate)}</p>
+                    <p><strong>{t('joined_label')}</strong> {formatDate(user.signupDate, t('unknown date'))}</p>
+                    <p><strong>{t('last_seen_label')}</strong> {formatDate(user.lastLoginDate, t('unknown date'))}</p>
                     <p><strong>{t('id_number_label')}</strong> {user.idNumber}</p>
                 </div>
             </div>
@@ -127,7 +128,7 @@ const ClientProfileAdminView: React.FC<ClientProfileAdminViewProps> = ({ user, j
                             <div className="flex justify-between items-start mb-2">
                                 <div>
                                     <p className="font-bold text-black">{formatCurrency(invoice.total, invoice.currency || 'BOB')}</p>
-                                    <p className="text-xs text-black opacity-60">{formatDate(invoice.createdAt)}</p>
+                                    <p className="text-xs text-black opacity-60">{formatDate(invoice.createdAt, t('unknown date'))}</p>
                                 </div>
                                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                                     invoice.status === 'released' ? 'bg-green-100 text-green-800' :

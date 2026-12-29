@@ -45,8 +45,8 @@ const UserIdVerificationModal: React.FC<UserIdVerificationModalProps> = ({ onSub
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 relative">
+    <div className="fixed inset-0 modal-overlay bg-black/70 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 relative modal-sheet overflow-y-auto">
 
         {step === 'intro' && (
           <div className="text-center space-y-4">

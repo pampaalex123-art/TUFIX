@@ -26,7 +26,7 @@ const ApprovalPopup: React.FC<ApprovalPopupProps> = ({ onStart, t: tProp }) => {
   }, [onStart]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 modal-overlay bg-black/50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-8 text-center space-y-5">
         <div className="w-20 h-20 mx-auto bg-green-100 rounded-full flex items-center justify-center">
           <span className="text-4xl">✅</span>
