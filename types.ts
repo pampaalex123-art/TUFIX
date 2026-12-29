@@ -210,6 +210,7 @@ export interface JobRequest {
   client_confirmed?: boolean;
   worker_confirmed?: boolean;
   disputeId?: string;
+  adminPayoutStatus?: string;
   createdAt: string; // ISO 8601
   startedAt?: string; // ISO 8601
   workerCompletedAt?: string; // ISO 8601
@@ -240,6 +241,7 @@ export interface Invoice {
   boliviaPaymentMethod?: string;
   boliviaPaymentReference?: string;
   boliviaPaymentPendingAt?: string;
+  paymentProvider?: string;
 }
 
 export interface Message {

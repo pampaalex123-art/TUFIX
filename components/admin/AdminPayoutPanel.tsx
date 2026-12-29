@@ -17,9 +17,10 @@ interface AdminPayoutPanelProps {
 }
 
 function disputeBlocksPayout(job: JobRequest, disputes: Dispute[]): boolean {
-  if (!job.disputeId) return false;
-  const dispute = disputes.find(item => item.id === job.disputeId);
-  return !dispute || dispute.status !== 'resolved';
+  const related = disputes.filter(item => item.jobId === job.id || item.id === job.disputeId);
+  if (related.some(item => item.status !== 'resolved')) return true;
+  if (job.disputeId && !disputes.find(item => item.id === job.disputeId)) return true;
+  return false;
 }
 
 const JobCard: React.FC<{

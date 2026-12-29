@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { nextQrExpiryOnNewImage } from '../../lib/payments/disputeFunds';
 import { validateQrImageFile, type QrImageValidation } from '../../lib/payments/qrImage';
 import { validateQrPayload } from '../../lib/payments/qrPayload';
 import type { StoredPaymentQr } from '../../lib/payments/qrStore';
@@ -103,8 +104,10 @@ const PaymentQrUpload: React.FC<PaymentQrUploadProps> = ({ t, existing, disabled
           disabled={disabled || busy}
           onChange={(event) => {
             const next = event.target.files?.[0] || null;
+            const nextExpiry = nextQrExpiryOnNewImage();
             setFile(next);
-            void runValidation(next, expiryDate);
+            setExpiryDate(nextExpiry);
+            void runValidation(next, nextExpiry);
           }}
         />
       </label>

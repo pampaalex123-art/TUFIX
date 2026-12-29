@@ -114,6 +114,49 @@ service cloud.firestore {
         || (before && after && resource.data.invoiceId == request.resource.data.invoiceId);
     }
 
+    function workerConfirmedUnchanged() {
+      let before = resource.data.keys().hasAny(['worker_confirmed']);
+      let after = request.resource.data.keys().hasAny(['worker_confirmed']);
+      return before == after && (!before || resource.data.worker_confirmed == request.resource.data.worker_confirmed);
+    }
+
+    // Only the assigned worker may set worker_confirmed, and only while marking the job finished.
+    function workerMarksJobFinished() {
+      return resource.data.keys().hasAny(['workerId'])
+        && request.auth.uid == resource.data.workerId
+        && request.resource.data.worker_confirmed == true
+        && request.resource.data.status == 'worker_completed'
+        && (
+          !resource.data.keys().hasAny(['worker_confirmed'])
+          || resource.data.worker_confirmed != true
+        );
+    }
+
+    function workerConfirmedUpdateOk() {
+      return workerConfirmedUnchanged() || workerMarksJobFinished();
+    }
+
+    function disputeIdIsSet(data) {
+      return data.keys().hasAny(['disputeId'])
+        && data.disputeId is string
+        && data.disputeId.size() > 0;
+    }
+
+    // A party may attach a disputeId only once, and only to a dispute they raised for this job.
+    function disputeIdSetOnce(jobId) {
+      let before = disputeIdIsSet(resource.data);
+      let after = disputeIdIsSet(request.resource.data);
+      return (before && after && resource.data.disputeId == request.resource.data.disputeId)
+        || (!before && !after)
+        || (
+          !before
+          && after
+          && exists(/databases/$(database)/documents/disputes/$(request.resource.data.disputeId))
+          && get(/databases/$(database)/documents/disputes/$(request.resource.data.disputeId)).data.raisedById == request.auth.uid
+          && get(/databases/$(database)/documents/disputes/$(request.resource.data.disputeId)).data.jobId == jobId
+        );
+    }
+
     function jobCreateSafe() {
       let data = request.resource.data;
       return data.keys().hasAll(['status'])
@@ -185,7 +228,9 @@ service cloud.firestore {
         && nestedUserIdSame()
         && jobPayoutFieldsUnchanged()
         && clientConfirmedUnchanged()
+        && workerConfirmedUpdateOk()
         && invoiceIdSetOnce()
+        && disputeIdSetOnce(jobId)
       );
       allow delete: if isAdmin();
     }
@@ -204,6 +249,12 @@ service cloud.firestore {
     function invoicePaymentFieldsUnchanged() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return !changed.hasAny(['paidAt', 'releasedAt', 'transactionId', 'paymentProvider', 'providerPaymentId']);
+    }
+
+    function invoiceBoliviaPaymentStatusUnchanged() {
+      let before = resource.data.keys().hasAny(['boliviaPaymentStatus']);
+      let after = request.resource.data.keys().hasAny(['boliviaPaymentStatus']);
+      return before == after && (!before || resource.data.boliviaPaymentStatus == request.resource.data.boliviaPaymentStatus);
     }
 
     // Invoices use `userId` for the client. Older rules looked at `clientId` only.
@@ -228,8 +279,19 @@ service cloud.firestore {
         && invoiceMoneyUnchanged()
         && invoicePaymentFieldsUnchanged()
         && invoiceJobIdSame()
+        && invoiceBoliviaPaymentStatusUnchanged()
       );
       allow delete: if isAdmin();
+    }
+
+    function isCallDocument(data) {
+      return data.keys().hasAny(['callerId']);
+    }
+
+    function receiverMarksChatReadOnly() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['isRead'])
+        && request.resource.data.isRead == true;
     }
 
     match /messages/{messageId} {
@@ -244,13 +306,29 @@ service cloud.firestore {
         || request.resource.data.callerId == request.auth.uid
         || isAdmin()
       );
+      // Chat receivers may only mark a message read. Call documents keep signaling updates.
       allow update: if isAdmin() || (
         isAuthenticated()
+        && isCallDocument(resource.data)
         && (
-          resource.data.senderId == request.auth.uid
+          resource.data.callerId == request.auth.uid
           || resource.data.receiverId == request.auth.uid
-          || resource.data.callerId == request.auth.uid
         )
+        && senderIdSame()
+        && receiverIdSame()
+        && callerIdSame()
+      ) || (
+        isAuthenticated()
+        && !isCallDocument(resource.data)
+        && resource.data.senderId == request.auth.uid
+        && senderIdSame()
+        && receiverIdSame()
+        && callerIdSame()
+      ) || (
+        isAuthenticated()
+        && !isCallDocument(resource.data)
+        && resource.data.receiverId == request.auth.uid
+        && receiverMarksChatReadOnly()
         && senderIdSame()
         && receiverIdSame()
         && callerIdSame()
@@ -277,6 +355,19 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function disputeMessagesAppendOnly() {
+      let before = resource.data.keys().hasAny(['messages']) ? resource.data.messages : [];
+      let after = request.resource.data.keys().hasAny(['messages']) ? request.resource.data.messages : [];
+      return after.size() >= before.size()
+        && (before.size() == 0 || after[0:before.size()] == before);
+    }
+
+    function disputePartyAppendsMessagesOnly() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['messages'])
+        && disputeMessagesAppendOnly();
+    }
+
     // Disputes are queried by clientId/workerId and stored with raisedById.
     match /disputes/{disputeId} {
       allow read: if isAuthenticated() && (isDisputeParty(resource.data) || isAdmin());
@@ -295,6 +386,7 @@ service cloud.firestore {
         && workerIdSame()
         && raisedByIdSame()
         && userIdSame()
+        && disputePartyAppendsMessagesOnly()
       );
       allow delete: if isAdmin();
     }

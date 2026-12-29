@@ -3,13 +3,14 @@ import { getAdminAuth, getAdminDb } from '../firebaseAdmin.js';
 import { applyCors, bearerToken } from '../http.js';
 import { hasAdminClaim } from '../security/adminClaim.js';
 import { chargeFromInvoice, invoiceClientId } from './amounts.js';
-import { canAdminConfirmBolivia, canConfirmHeldJob, canSubmitBoliviaPayment } from './escrowState.js';
+import { canAdminConfirmBolivia, canConfirmCompletionDuringDispute, canConfirmHeldJob, canSubmitBoliviaPayment } from './escrowState.js';
 import { holdInvoiceFromVerifiedPayment } from './holdInvoice.js';
 
 export interface EscrowDeps {
   verifyIdToken: (token: string) => Promise<{ uid: string; admin?: unknown }>;
   loadInvoice: (invoiceId: string) => Promise<Record<string, unknown> | null>;
   loadJob: (jobId: string) => Promise<Record<string, unknown> | null>;
+  loadDisputesForJob: (jobId: string) => Promise<Array<Record<string, unknown>>>;
   submitBolivia: (input: {
     invoiceId: string;
     jobId: string;
@@ -43,6 +44,10 @@ export function productionEscrowDeps(): EscrowDeps {
     loadJob: async (jobId) => {
       const snap = await db().collection('jobRequests').doc(jobId).get();
       return snap.exists ? (snap.data() as Record<string, unknown>) : null;
+    },
+    loadDisputesForJob: async (jobId) => {
+      const snap = await db().collection('disputes').where('jobId', '==', jobId).get();
+      return snap.docs.map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() as Record<string, unknown>) }));
     },
     submitBolivia: async ({ invoiceId, jobId, method, reference }) => {
       const now = new Date().toISOString();
@@ -92,6 +97,16 @@ export function productionEscrowDeps(): EscrowDeps {
         if (jobId) {
           const jobRef = db().collection('jobRequests').doc(jobId);
           const jobSnap = await tx.get(jobRef);
+          const disputeQuery = db().collection('disputes').where('jobId', '==', jobId);
+          const disputeSnap = await tx.get(disputeQuery);
+          const disputes = disputeSnap.docs.map((docSnap) => docSnap.data() as Record<string, unknown>);
+          const linkedDisputeId = typeof jobSnap.data()?.disputeId === 'string' ? String(jobSnap.data()?.disputeId) : '';
+          if (linkedDisputeId && !disputeSnap.docs.some((docSnap) => docSnap.id === linkedDisputeId)) {
+            const linked = await tx.get(db().collection('disputes').doc(linkedDisputeId));
+            disputes.push(linked.exists ? (linked.data() as Record<string, unknown>) : { status: 'open' });
+          }
+          const disputeGate = canConfirmCompletionDuringDispute({ disputes });
+          if (disputeGate.ok === false) throw new Error(disputeGate.error);
           if (jobSnap.exists && jobSnap.data()?.client_confirmed === true && jobSnap.data()?.status === 'completed') {
             return { alreadyConfirmed: true };
           }
@@ -172,9 +187,12 @@ export async function handleEscrowAction(
         return res.status(403).json({ error: 'Only the invoice client can confirm completion' });
       }
       const job = charge.jobId ? await deps.loadJob(charge.jobId) : null;
-      if (job?.disputeId) {
-        // The client still blocks confirmation while a dispute is open.
+      const disputes = charge.jobId ? await deps.loadDisputesForJob(charge.jobId) : [];
+      if (job?.disputeId && typeof job.disputeId === 'string' && !disputes.some((item) => item.id === job.disputeId)) {
+        disputes.push({ id: job.disputeId, status: 'open' });
       }
+      const disputeGate = canConfirmCompletionDuringDispute({ disputes });
+      if (disputeGate.ok === false) return res.status(409).json({ error: disputeGate.error });
       const gate = canConfirmHeldJob(charge);
       if (gate.ok === false) return res.status(409).json({ error: gate.error });
       const result = await deps.confirmCompletion({
@@ -194,7 +212,7 @@ export async function handleEscrowAction(
     const message = error instanceof Error ? error.message : 'Escrow action failed';
     const status = message.includes('Only the invoice client')
       ? 403
-      : message.includes('Only a held invoice')
+      : message.includes('Only a held invoice') || message.includes('dispute is open')
         ? 409
         : 500;
     return res.status(status).json({ error: message });

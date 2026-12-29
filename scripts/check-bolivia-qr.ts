@@ -195,7 +195,8 @@ function checkRepoGuards() {
   assert(rules.includes("data.imageDataUrl.matches('^data:image/"), 'QR rules require an image data URL');
   assert(source('lib/payments/payout.ts').includes('stripUndefined'), 'manual payout writes strip undefined Firestore fields');
   assert(source('components/admin/AdminPayoutPanel.tsx').includes('!j.invoiceId'), 'payout queue requires a job invoiceId');
-  assert(source('App.tsx').includes("invoice.currency === 'BOB'"), 'Bolivia dispute release keeps the invoice held for manual payout');
+  assert(source('App.tsx').includes('nextDisputeFundState'), 'Bolivia dispute release uses payment-method keep-held logic');
+  assert(source('lib/payments/disputeFunds.ts').includes('isBoliviaQrPayment'), 'keep-held logic keys off the Bolivia QR payment method');
 }
 
 async function main() {

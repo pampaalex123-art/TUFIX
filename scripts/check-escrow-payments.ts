@@ -326,6 +326,7 @@ async function checkEscrowHandler() {
     },
     loadInvoice: async (invoiceId: string) => invoices.get(invoiceId) || null,
     loadJob: async () => ({ id: 'job-1' }),
+    loadDisputesForJob: async () => [],
     submitBolivia: async ({ invoiceId }: { invoiceId: string }) => {
       invoices.set(invoiceId, { ...invoices.get(invoiceId), boliviaPaymentStatus: 'pending_verification' });
     },
@@ -391,7 +392,7 @@ async function checkPayout() {
         tufixFee: 0,
       };
     },
-    rejectPayout: async () => undefined,
+    rejectPayout: async () => ({ ok: true as const }),
     releaseClaim: async () => undefined,
     transferToWorker: async () => {
       transfers += 1;

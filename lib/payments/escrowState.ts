@@ -47,6 +47,79 @@ export function canConfirmHeldJob(invoice: { status?: string }): { ok: true } | 
   return { ok: true };
 }
 
+export function isOpenDisputeStatus(status: unknown): boolean {
+  return status !== 'resolved';
+}
+
+export function jobHasOpenDispute(
+  disputes: Array<{ status?: unknown } | null | undefined>,
+): boolean {
+  return disputes.some((dispute) => dispute != null && isOpenDisputeStatus(dispute.status));
+}
+
+export function canConfirmCompletionDuringDispute(input: {
+  disputes?: Array<{ status?: unknown } | null | undefined>;
+}): { ok: true } | { ok: false; error: string } {
+  if (jobHasOpenDispute(input.disputes || [])) {
+    return { ok: false, error: 'Cannot confirm completion while a dispute is open' };
+  }
+  return { ok: true };
+}
+
+export function isFinishedJobStatus(status: unknown): boolean {
+  return status === 'completed' || status === 'worker_completed';
+}
+
+export function canApprovePayoutForJob(input: {
+  invoiceStatus?: string;
+  adminPayoutStatus?: string;
+  recoverProcessing?: boolean;
+  clientConfirmed?: unknown;
+  workerConfirmed?: unknown;
+  jobStatus?: unknown;
+  disputes?: Array<{ status?: unknown } | null | undefined>;
+}): { ok: true; alreadyApproved: boolean } | { ok: false; error: string } {
+  const base = canApprovePayout({
+    invoiceStatus: input.invoiceStatus,
+    adminPayoutStatus: input.adminPayoutStatus,
+    recoverProcessing: input.recoverProcessing,
+  });
+  if (base.ok === false) return base;
+  if (base.alreadyApproved) return base;
+  if (input.clientConfirmed !== true) {
+    return { ok: false, error: 'Payout requires client confirmation' };
+  }
+  if (input.workerConfirmed !== true) {
+    return { ok: false, error: 'Payout requires worker confirmation' };
+  }
+  if (!isFinishedJobStatus(input.jobStatus)) {
+    return { ok: false, error: 'Payout requires a finished job' };
+  }
+  if (jobHasOpenDispute(input.disputes || [])) {
+    return { ok: false, error: 'Payout is blocked while a dispute is open' };
+  }
+  return base;
+}
+
+export function canRejectPayout(input: {
+  adminPayoutStatus?: string;
+  invoiceStatus?: string;
+}): { ok: true } | { ok: false; error: string } {
+  if (input.adminPayoutStatus === 'approved') {
+    return { ok: false, error: 'Cannot reject a payout that was already approved' };
+  }
+  if (input.adminPayoutStatus === 'processing') {
+    return { ok: false, error: 'Cannot reject a payout that is already being processed' };
+  }
+  if (input.invoiceStatus === 'released' || input.invoiceStatus === 'refunded' || input.invoiceStatus === 'partially_refunded') {
+    return { ok: false, error: 'Cannot reject a payout after the invoice was released or refunded' };
+  }
+  if (input.adminPayoutStatus === 'rejected') {
+    return { ok: false, error: 'Payout was already rejected' };
+  }
+  return { ok: true };
+}
+
 export function canReleaseHeldInvoice(invoice: { status?: string }): { ok: true; alreadyReleased: boolean } | { ok: false; error: string } {
   if (invoice.status === 'released') return { ok: true, alreadyReleased: true };
   if (invoice.status !== 'held') {
